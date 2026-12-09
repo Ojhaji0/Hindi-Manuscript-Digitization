@@ -1,3 +1,4 @@
 # Runtime dependencies are declared in pyproject.toml.
-# This file installs the package itself, for tools that expect requirements.txt.
--e .
+# This file installs the package itself, for tools that expect requirements.txt,
+# such as Streamlit Community Cloud. The extras add Tesseract OCR and the web app.
+-e .[tesseract,ui]

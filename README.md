@@ -88,6 +88,8 @@ Hindi-Manuscript-Digitization/
 ├── docs/                  # Architecture notes and generated benchmark results
 ├── docker/                # Container entrypoint and health check
 ├── deploy/huggingface/    # Hugging Face Space card for the hosted demo
+├── streamlit_app.py       # Entry point for Streamlit Community Cloud
+├── packages.txt           # System packages (Tesseract) for Streamlit Community Cloud
 ├── Dockerfile             # Multi-stage image: API, web app and CLI
 ├── docker-compose.yml     # PostgreSQL + API + web app
 ├── notebooks/exploration/ # Original prototype notebooks
@@ -543,11 +545,26 @@ Dependabot opens monthly update PRs for Python packages, GitHub Actions and the 
 
 ## Deployment
 
+### Hosted demo on Streamlit Community Cloud (free)
+
+[`streamlit_app.py`](streamlit_app.py) is the entry point for
+[Streamlit Community Cloud](https://share.streamlit.io). Community Cloud installs the package
+with the Tesseract and web-app extras from `requirements.txt`, and Tesseract with its Hindi
+model from `packages.txt`. One-time setup:
+
+1. Sign in at [share.streamlit.io](https://share.streamlit.io) with GitHub.
+2. Choose **Create app → Deploy a public app from GitHub**, pick this repository, branch
+   `main` and main file `streamlit_app.py`.
+3. Deploy. The app redeploys on every push to `main`.
+
+The app uses Tesseract and loads the three sample pages at start-up. Its disk is not
+persistent: saved records disappear when the app restarts.
+
 ### Hosted demo on Hugging Face Spaces
 
 [`.github/workflows/deploy-demo.yml`](.github/workflows/deploy-demo.yml) publishes the web app
-to a Hugging Face Space (Docker SDK, free CPU tier) on every version tag, or on demand from the
-Actions tab. One-time setup:
+to a Hugging Face Space (Docker SDK) on every version tag, or on demand from the Actions tab.
+Docker Spaces need a Hugging Face PRO account. One-time setup:
 
 1. Create a Hugging Face access token with **write** permission.
 2. In the GitHub repository, add it under *Settings → Secrets and variables → Actions* as the
