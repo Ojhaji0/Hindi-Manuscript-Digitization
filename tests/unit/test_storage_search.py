@@ -91,6 +91,17 @@ class TestStorage:
         storage.build_indexes(db)
         assert index_names() == set(storage.INDEX_NAMES)
 
+    def test_existing_database_gets_new_indexes(self, db):
+        # A database made by an older version lacks indexes added later; create_all
+        # alone would never add them because the tables already exist.
+        storage.query("DROP INDEX idx_persons_document", db_path=db)
+        storage.dispose_engines()  # a new process
+        storage.init_db(db)
+        rows = storage.query(
+            "SELECT name FROM sqlite_master WHERE name = 'idx_persons_document'", db_path=db
+        )
+        assert rows == [{"name": "idx_persons_document"}]
+
     def test_default_path_comes_from_settings(self, isolated_settings):
         assert storage.default_db_path() == str(isolated_settings.db_path)
 

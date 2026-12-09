@@ -13,7 +13,7 @@ import logging
 import threading
 import time
 from contextlib import contextmanager
-from typing import Any, Dict, Iterator, List, Optional, Sequence
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Set
 
 from sqlalchemy import Engine, create_engine, delete, event, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 INDEX_NAMES = [str(index.name) for index in INDEXES]
 
 _engines: Dict[str, Engine] = {}
+_initialized: Set[str] = set()  # database URLs whose schema this process has checked
 _engines_lock = threading.Lock()
 
 
@@ -81,6 +82,7 @@ def dispose_engines() -> None:
         for engine in _engines.values():
             engine.dispose()
         _engines.clear()
+        _initialized.clear()
 
 
 @contextmanager
@@ -91,8 +93,20 @@ def session_scope(db: Optional[str] = None) -> Iterator[Session]:
 
 
 def init_db(db_path: Optional[str] = None) -> None:
-    """Create any missing tables and indexes."""
-    Base.metadata.create_all(get_engine(db_path))
+    """
+    Create any missing tables and indexes.
+
+    ``create_all`` adds indexes only together with a new table, so indexes added in a
+    later version are created here for existing databases too. Checked once per
+    database per process, because every write calls this.
+    """
+    url = database_url(db_path)
+    if url in _initialized:
+        return
+    engine = get_engine(db_path)
+    Base.metadata.create_all(engine)
+    build_indexes(db_path)
+    _initialized.add(url)
 
 
 def build_indexes(db_path: Optional[str] = None) -> None:

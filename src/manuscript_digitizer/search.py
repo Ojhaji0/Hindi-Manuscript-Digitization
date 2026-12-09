@@ -221,18 +221,37 @@ def fuzzy_search(
     """
     t0 = time.perf_counter()
     with get_engine(db_path).connect() as conn:
-        names = conn.execute(select(Person.id, Person.given_name, Person.surname)).all()
-        candidates: Dict[int, Sequence[str]] = {
-            pid: (given or "", f"{given or ''} {surname or ''}") for pid, given, surname in names
+        # Score each distinct spelling once, then fetch only the people who match.
+        pairs = conn.execute(select(Person.given_name, Person.surname).distinct()).all()
+        candidates: Dict[Tuple[str, str], Sequence[str]] = {
+            (given or "", surname or ""): (given or "", f"{given or ''} {surname or ''}")
+            for given, surname in pairs
         }
-        ranked = fuzzy.best_matches(name, candidates, threshold=threshold, limit=limit)
+        scores = dict(
+            fuzzy.best_matches(name, candidates, threshold=threshold, limit=len(candidates))
+        )
         rows: List[dict] = []
-        if ranked:
-            found = conn.execute(
-                _person_select().where(Person.id.in_([pid for pid, _ in ranked]))
-            ).mappings()
-            by_id = {row["person_id"]: dict(row) for row in found}
-            rows = [{**by_id[pid], "score": value} for pid, value in ranked if pid in by_id]
+        if scores:
+            givens = sorted({given for given, _ in scores})
+            people = conn.execute(
+                select(Person.id, Person.given_name, Person.surname).where(
+                    func.coalesce(Person.given_name, "").in_(givens)
+                )
+            ).all()
+            ranked = sorted(
+                (
+                    (scores[(g or "", s or "")], pid)
+                    for pid, g, s in people
+                    if (g or "", s or "") in scores
+                ),
+                key=lambda item: (-item[0], item[1]),
+            )[:limit]
+            if ranked:
+                found = conn.execute(
+                    _person_select().where(Person.id.in_([pid for _, pid in ranked]))
+                ).mappings()
+                by_id = {row["person_id"]: dict(row) for row in found}
+                rows = [{**by_id[pid], "score": value} for value, pid in ranked if pid in by_id]
     return rows, round((time.perf_counter() - t0) * 1000, 2)
 
 

@@ -17,13 +17,12 @@ from __future__ import annotations
 import json
 import logging
 import os
-import sqlite3
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .batch import list_images
 from .exceptions import DataError
-from .metrics import precision_recall_f1
+from .metrics import character_error_rate, precision_recall_f1
 from .nlp import run_nlp_pipeline
 from .ocr import (
     BackendArg,
@@ -89,6 +88,7 @@ def _run_accuracy_pass(
 ) -> dict:
     field_counts = {f: {"tp": 0, "fp": 0, "fn": 0} for f in EVALUATED_FIELDS}
     total_truth = total_predicted = perfect_matches = 0
+    cers: List[float] = []
 
     for gt in samples:
         file_name = gt["file_name"]
@@ -106,6 +106,9 @@ def _run_accuracy_pass(
                 preprocess_params=preprocess_params,
                 backend=backend,
             )
+            if gt.get("ocr_text"):
+                # Line breaks and spacing are layout, not recognition errors.
+                cers.append(character_error_rate(_normalize(gt["ocr_text"]), _normalize(ocr_text)))
         if not ocr_text:
             ocr_text = gt.get("ocr_text", "")
         if not ocr_text:
@@ -172,6 +175,9 @@ def _run_accuracy_pass(
         "total_truth": total_truth,
         "total_predicted": total_predicted,
         "perfect_matches": perfect_matches,
+        # Mean character error rate of the OCR text, when OCR was re-run on images
+        # and the ground truth holds the true text.
+        "cer": round(sum(cers) / len(cers), 4) if cers else None,
     }
 
 
@@ -222,46 +228,52 @@ def evaluate_accuracy(
 # Query benchmark
 # ---------------------------------------------------------------------------
 
-BENCHMARK_QUERIES = [
-    ("Name search", "SELECT * FROM persons WHERE given_name LIKE ?", ("%राम%",)),
-    ("Caste filter", "SELECT * FROM persons WHERE caste = ?", ("राजपूत",)),
-    ("Place filter", "SELECT * FROM persons WHERE place LIKE ?", ("%आगरा%",)),
-    (
-        "Date range",
-        "SELECT * FROM rituals WHERE ritual_date_gregorian BETWEEN ? AND ?",
-        ("1900-01-01", "1950-12-31"),
-    ),
-    ("Family lookup", "SELECT * FROM persons WHERE family_id = ?", ("F001",)),
-    ("Relation search", "SELECT * FROM persons WHERE relation LIKE ?", ("%पिता%",)),
-]
+
+# The searches the CLI, the API and the web app run, as they run them (with the
+# ritual join, pagination and total count).
+def _benchmark_queries(db_path: str) -> List[Tuple[str, Callable[[], Any]]]:
+    from . import search
+
+    def persons(**filters: Any) -> Callable[[], Any]:
+        return lambda: search.find_persons(search.PersonFilters(**filters), db_path=db_path)
+
+    first_doc = search.list_documents(limit=1, db_path=db_path)[0]
+    doc_id = first_doc[0]["id"] if first_doc else 1
+    return [
+        ("Name contains", persons(name="राम")),
+        ("Caste + place", persons(caste="राजपूत", place="आगरा")),
+        ("Family lookup", lambda: search.search_by_family("F003", db_path=db_path)),
+        ("Rituals in one year", persons(year_from=1945, year_to=1945)),
+        ("Review queue", persons(flagged=True)),
+        ("Document with persons", lambda: search.get_document(doc_id, db_path=db_path)),
+        ("Dashboard stats", lambda: search.get_stats(db_path=db_path)),
+    ]
 
 
-def _time_queries(db_path: str, runs: int) -> Dict[str, float]:
+def _time_queries(queries: List[Tuple[str, Callable[[], Any]]], runs: int) -> Dict[str, float]:
     times = {}
-    conn = sqlite3.connect(db_path)
-    conn.execute("PRAGMA cache_size = -2000")
-    for label, sql, params in BENCHMARK_QUERIES:
-        conn.execute(sql, params).fetchall()  # warm-up
+    for label, run in queries:
+        run()  # warm-up
         start = time.perf_counter()
         for _ in range(runs):
-            conn.execute(sql, params).fetchall()
+            run()
         times[label] = round((time.perf_counter() - start) * 1000 / runs, 4)
-    conn.close()
     return times
 
 
 def benchmark_queries(runs: int = 100, db_path: Optional[str] = None) -> dict:
-    """Average latency per query without indexes (full scan) and with indexes."""
+    """Average latency of each search without indexes (indexes dropped) and with them."""
     db_path = db_path or default_db_path()
+    queries = _benchmark_queries(db_path)
     logger.info("Dropping indexes for baseline measurement")
     drop_indexes(db_path)
-    before = _time_queries(db_path, runs)
+    before = _time_queries(queries, runs)
     logger.info("Rebuilding indexes")
     build_indexes(db_path)
-    after = _time_queries(db_path, runs)
+    after = _time_queries(queries, runs)
 
     rows: List[Dict[str, Any]] = []
-    for label, _, _ in BENCHMARK_QUERIES:
+    for label, _ in queries:
         b, a = before[label], after[label]
         rows.append(
             {
@@ -272,7 +284,15 @@ def benchmark_queries(runs: int = 100, db_path: Optional[str] = None) -> dict:
             }
         )
     avg = round(sum(r["reduction_pct"] for r in rows) / len(rows), 1)
-    return {"runs": runs, "queries": rows, "avg_reduction_pct": avg}
+    total_before, total_after = sum(before.values()), sum(after.values())
+    return {
+        "runs": runs,
+        "queries": rows,
+        "avg_reduction_pct": avg,
+        "total_reduction_pct": round((total_before - total_after) / total_before * 100, 1)
+        if total_before
+        else 0.0,
+    }
 
 
 # ---------------------------------------------------------------------------

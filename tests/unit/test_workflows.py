@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
+import math
 from pathlib import Path
 
 import pytest
@@ -157,7 +158,10 @@ class TestEvaluation:
         db = str(tmp_path / "b.db")
         storage.write_records([PersonRecord(given_name="राम")], file_name="a.jpg", db_path=db)
         report = evaluation.benchmark_queries(runs=2, db_path=db)
-        assert len(report["queries"]) == len(evaluation.BENCHMARK_QUERIES)
+        assert [q["query"] for q in report["queries"]] == [
+            label for label, _ in evaluation._benchmark_queries(db)
+        ]
+        assert "total_reduction_pct" in report
         indexes = storage.query(
             "SELECT COUNT(*) AS n FROM sqlite_master WHERE type='index' AND name LIKE 'idx_%'",
             db_path=db,
@@ -198,7 +202,7 @@ class TestTuning:
         assert len(trials) == 4
         assert report["best_cer"] == 0.0
         assert report["trials"][0]["avg_cer"] <= report["trials"][-1]["avg_cer"]
-        assert report["total_combinations"] == 3 * 4 * 3 * 3 * 2
+        assert report["total_combinations"] == math.prod(len(v) for v in tuning.PARAM_GRID.values())
 
     def test_failed_ocr_scores_worst(self, gt_dir, page_factory):
         class Broken(FakeOCR):

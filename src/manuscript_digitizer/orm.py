@@ -92,7 +92,8 @@ class Ritual(Base):
 # Secondary indexes, created with the tables. They are listed here so the
 # query benchmark can drop them for its baseline and build them again.
 INDEXES = [
-    Index("idx_persons_name", Person.given_name),
+    # Covers the name lookups and the distinct-name scan of fuzzy search.
+    Index("idx_persons_full_name", Person.given_name, Person.surname),
     Index("idx_persons_caste", Person.caste),
     Index("idx_persons_place", Person.place),
     Index("idx_persons_family", Person.family_id),
@@ -100,4 +101,10 @@ INDEXES = [
     Index("idx_rituals_date", Ritual.ritual_date_gregorian),
     Index("idx_rituals_family", Ritual.family_id),
     Index("idx_locations_name", Location.normalized_name),
+    # Foreign keys: every person query joins its ritual, opening a document lists its
+    # persons, and re-processing a page deletes its rows by document. SQLite does not
+    # index foreign keys by itself, so without these each of those is a full scan.
+    Index("idx_persons_document", Person.document_id),
+    Index("idx_rituals_person", Ritual.person_id),
+    Index("idx_rituals_document", Ritual.document_id),
 ]

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from functools import lru_cache
 from typing import Dict, List, Mapping, Sequence, Tuple, TypeVar
 
 from rapidfuzz import fuzz, process
@@ -51,6 +52,7 @@ def normalize(text: str) -> str:
     return _NOT_LETTER.sub("", composed)
 
 
+@lru_cache(maxsize=100_000)  # ledgers repeat the same names over and over
 def match_key(text: str) -> str:
     """A key that two spellings of the same name share."""
     key = _HALF_NASAL.sub(ANUSVARA, normalize(text))
@@ -82,19 +84,21 @@ def best_matches(
     if not query_key:
         return []
 
-    keys: Dict[Tuple[K, int], str] = {}
+    # Score each distinct key once: thousands of people share a few hundred names.
+    owners: Dict[str, List[K]] = {}
     for cid, names in candidates.items():
-        for i, name in enumerate(names):
+        for name in names:
             key = match_key(name)
             if key:
-                keys[(cid, i)] = key
+                owners.setdefault(key, []).append(cid)
 
     best: Dict[K, float] = {}
-    for _key, value, (cid, _i) in process.extract(
-        query_key, keys, scorer=fuzz.ratio, score_cutoff=threshold, limit=None
+    for key, value, _index in process.extract(
+        query_key, list(owners), scorer=fuzz.ratio, score_cutoff=threshold, limit=None
     ):
-        if value > best.get(cid, -1.0):
-            best[cid] = value
+        for cid in owners[key]:
+            if value > best.get(cid, -1.0):
+                best[cid] = value
 
     ranked = sorted(best.items(), key=lambda item: -item[1])
     return [(cid, round(value, 1)) for cid, value in ranked[:limit]]
