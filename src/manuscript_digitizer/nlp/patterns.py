@@ -219,13 +219,19 @@ HINDI_MONTH_MAP = {
     "जेठ": "ज्येष्ठ",
     "ज्येष्ठ": "ज्येष्ठ",
     "असाढ़": "आषाढ़",
+    "असाढ": "आषाढ़",
     "आषाढ़": "आषाढ़",
     "सावन": "श्रावण",
     "श्रावण": "श्रावण",
     "भादो": "भाद्रपद",
+    "भादों": "भाद्रपद",
+    "भादौं": "भाद्रपद",
     "भाद्रपद": "भाद्रपद",
     "अश्विन": "आश्विन",
     "कुआर": "आश्विन",
+    "क्वार": "आश्विन",
+    "कुंवार": "आश्विन",
+    "आसोज": "आश्विन",
     "आश्विन": "आश्विन",
     "कातिक": "कार्तिक",
     "कार्तिक": "कार्तिक",
@@ -252,7 +258,8 @@ HINDI_MONTH_TO_NUM = {
     "माघ": 11,
     "फाल्गुन": 12,
 }
-_MONTH_RE = "|".join(re.escape(k) for k, v in HINDI_MONTH_MAP.items() if v)
+# Longest first, so "भादों" is not matched as "भादो" with a stray "ं" left over.
+_MONTH_RE = "|".join(re.escape(k) for k in sorted(HINDI_MONTH_MAP, key=len, reverse=True))
 STANDARD_DATE_RE = re.compile(
     rf"(?:मिती|मिटी\s*)?\s*(?P<month_name>{_MONTH_RE})"
     r"\s*(?:(?P<paksha>सुदी|वदी|बदी)\s*(?P<day>\d{1,2}))?"

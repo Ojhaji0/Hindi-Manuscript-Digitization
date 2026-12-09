@@ -162,6 +162,14 @@ class TestDates:
         recs = extract("प्रा0 हरि सिंह के भाई गोपाल\nमिती चैत सुदी 5 सम्बत 1985")
         assert {r.ritual_date_text for r in recs} == {"चैत सुदी 5 सं. 1985"}
 
+    @pytest.mark.parametrize("month", ["भादों", "भादो", "क्वार", "कुंवार", "असाढ", "असाढ़"])
+    def test_regional_month_spellings(self, month):
+        # Found by the synthetic benchmark: "क्वार" was unknown and "भादों" left
+        # a stray "ं", so the date line became a person.
+        recs = extract(f"प्रा0 हरि सिंह के भाई गोपाल\nमिती {month} बदी 7 सम्बत 2027")
+        assert {r.given_name for r in recs} == {"हरि", "गोपाल"}
+        assert {r.ritual_date_text for r in recs} == {f"{month} बदी 7 सं. 2027"}
+
     def test_gregorian_date_is_normalised(self):
         recs = extract("प्रा0 रामदीन\nदिनांक 1503/1962")
         assert recs[0].ritual_date_gregorian == "1962-03-15"
