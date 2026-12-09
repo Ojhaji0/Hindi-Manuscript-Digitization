@@ -39,7 +39,6 @@ def run_nlp_pipeline(
     raw_ocr_text: str,
     file_name: str = "unknown",
     nlp_client=None,
-    hc_instance=None,
     bahi_number: str = "",
     confidence_threshold: float = 0.5,
 ) -> List[PersonRecord]:
@@ -90,7 +89,7 @@ def run_nlp_pipeline(
 
         # Stage 4 – relation extraction
         previous_date = (context.get("date_text", ""), context.get("date_greg", ""))
-        individuals, context = extract_from_paragraph(para, idx, context, nlp_ents, hc_instance)
+        individuals, context = extract_from_paragraph(para, idx, context, nlp_ents)
         new_date = (context.get("date_text", ""), context.get("date_greg", ""))
 
         # A line holding only a date ("मिती चैत सुदी 5 सम्बत 1985") closes the entry

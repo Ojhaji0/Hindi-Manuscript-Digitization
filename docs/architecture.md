@@ -54,7 +54,7 @@ flowchart LR
    - `relations.py` reads each line with 60+ patterns: "X बेटा Y" (Y is X's father),
      "X के भाई Y व Z", "X स्त्री Y" (wife), possessives and implied subjects.
    - `dates.py` parses Gregorian dates and Vikram Samvat dates (month, fortnight,
-     lunar day, year) and converts the latter when a calendar library is installed.
+     lunar day, year); `samvat.py` converts the latter to Gregorian dates.
    - `validation.py` gives each record a confidence and flags doubtful ones for review.
    - `pipeline.py` carries context (current caste, place, family, date) across lines.
 4. **Storage** (`orm.py`, `storage.py`): four tables (documents, persons, rituals,
@@ -100,6 +100,7 @@ config.py  models.py  exceptions.py  logging_config.py    ← shared
 | SQLAlchemy Core for search, ORM for writes | Writes need relationships and cascades; search needs plain, fast SQL with dynamic filters. |
 | SQLite default, PostgreSQL optional | One file is enough for a single archive; the same code serves a shared deployment. |
 | Synthetic benchmark pages | Real ledgers belong to families and cannot be published. Generated pages make every number reproducible; the limits are stated next to the results. |
+| Own Samvat converter, from astronomy | A Samvat date names a tithi, which depends on the angle between the Moon and the Sun at sunrise, so no fixed table or offset works. Computing the positions (Meeus) needs no data files or network, and is checked against the Swiss Ephemeris and published festival dates. Purnimanta month counting and New Delhi sunrise follow North Indian ledgers. |
 | Thread pool for batches | OCR is I/O (API calls) or a subprocess (Tesseract), so threads run in parallel without the cost of processes. |
 
 ## Testing

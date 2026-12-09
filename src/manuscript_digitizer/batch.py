@@ -117,15 +117,6 @@ def make_nlp_client():
         return None
 
 
-def make_hindu_calendar():
-    try:
-        from hindu_calendar import HinduCalendar
-
-        return HinduCalendar(method="hindi", city="auto")
-    except Exception:  # noqa: BLE001 - optional dependency
-        return None
-
-
 # ---------------------------------------------------------------------------
 # Single image
 # ---------------------------------------------------------------------------
@@ -135,7 +126,6 @@ def extract_from_image(
     image_path: str,
     file_name: Optional[str] = None,
     nlp_client=None,
-    hc_instance=None,
     preprocess_params: Optional[dict] = None,
     use_preprocessing: bool = True,
     use_cache: bool = True,
@@ -163,7 +153,6 @@ def extract_from_image(
         raw_text,
         file_name=file_name,
         nlp_client=nlp_client,
-        hc_instance=hc_instance,
         confidence_threshold=confidence_threshold,
     )
     return raw_text, records
@@ -172,7 +161,6 @@ def extract_from_image(
 def process_image(
     image_path: str,
     nlp_client=None,
-    hc_instance=None,
     preprocess_params: Optional[dict] = None,
     use_preprocessing: bool = True,
     use_cache: bool = True,
@@ -191,7 +179,6 @@ def process_image(
             image_path,
             file_name=file_name,
             nlp_client=nlp_client,
-            hc_instance=hc_instance,
             preprocess_params=preprocess_params,
             use_preprocessing=use_preprocessing,
             use_cache=use_cache,
@@ -274,7 +261,6 @@ def run_batch(
         return summary
 
     nlp_client = make_nlp_client()
-    hc_instance = make_hindu_calendar()
     batch_start = time.perf_counter()
 
     with ThreadPoolExecutor(max_workers=workers) as executor:
@@ -283,7 +269,6 @@ def run_batch(
                 process_image,
                 path,
                 nlp_client,
-                hc_instance,
                 preprocess_params,
                 use_preprocessing,
                 use_cache,

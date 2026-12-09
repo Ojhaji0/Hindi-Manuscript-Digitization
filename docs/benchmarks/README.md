@@ -7,7 +7,7 @@ All pages are synthetic: invented families written in the ledger's line formats,
 
 ## NLP extraction on clean text
 
-500 pages, 3289 persons, no OCR. 0.49 ms per page.
+500 pages, 3289 persons, no OCR. 0.56 ms per page.
 
 | Metric | Value |
 |---|---:|
@@ -26,14 +26,14 @@ All pages are synthetic: invented families written in the ledger's line formats,
 
 | Scan condition | CER raw | CER preprocessed | Record F1 raw | Record F1 preprocessed |
 |---|---:|---:|---:|---:|
-| clean | 1.4% | 1.3% | 80.2% | 79.2% |
-| skewed | 1.7% | 1.3% | 78.5% | 79.0% |
-| faded | 1.4% | 1.3% | 79.3% | 79.8% |
-| noisy | 95.5% | 1.3% | 45.6% | 80.4% |
-| blurred | 1.4% | 1.3% | 79.7% | 79.1% |
-| shadow | 29.7% | 1.3% | 40.6% | 79.8% |
-| stained | 57.4% | 1.3% | 15.2% | 79.6% |
-| worn | 53.0% | 1.3% | 17.1% | 80.3% |
+| clean | 1.4% | 1.3% | 81.2% | 80.3% |
+| skewed | 1.7% | 1.3% | 79.6% | 80.1% |
+| faded | 1.4% | 1.3% | 80.3% | 80.8% |
+| noisy | 95.5% | 1.3% | 47.0% | 81.6% |
+| blurred | 1.4% | 1.3% | 80.8% | 80.2% |
+| shadow | 29.7% | 1.3% | 40.6% | 80.8% |
+| stained | 57.4% | 1.3% | 15.2% | 80.7% |
+| worn | 53.0% | 1.3% | 17.1% | 81.5% |
 
 CER is the character error rate of the OCR text (lower is better). Record F1 is the macro F1 of the extracted fields after the NLP stage.
 

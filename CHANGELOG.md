@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Vikram Samvat dates are converted to Gregorian dates by a new module,
+  `nlp/samvat.py`, with no dependency. It computes the Sun and the Moon
+  (Meeus), names months by the sidereal sign at each new moon, detects adhik
+  (leap) months and takes the tithi current at sunrise, with purnimanta months
+  as in North Indian ledgers. Checked against the Swiss Ephemeris (Sun–Moon
+  angle within 0.011° over 1600–2200; 4,998 of 5,000 random dates on the same
+  day) and against published festival dates. Before, these dates kept only
+  their text, so the web app showed no dated rituals for the sample pages.
+
+### Removed
+- The optional `hindu_calendar` integration and the `hc_instance` / `hc`
+  parameters of `run_nlp_pipeline`, `extract_from_image`, `process_image`,
+  `extract_from_paragraph` and `extract_date`. It ignored the fortnight and
+  was never installed by any extra.
+
 ### Fixed
 - Family ids are unique across the database. The NLP numbers families per page
   (F001, F002, ...), so every page had an "F001" and a family lookup returned

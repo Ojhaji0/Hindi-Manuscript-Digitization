@@ -66,7 +66,6 @@ def extract_from_paragraph(
     para_idx: int,
     context: dict,
     nlp_entities: dict,
-    hc=None,
 ) -> Tuple[List[dict], dict]:
     """
     Extract all individual records from a single paragraph.
@@ -340,7 +339,7 @@ def extract_from_paragraph(
 
     # Date extraction from remaining text
     date_text, date_greg, remaining = extract_date(
-        remaining, ctx.get("date_text", ""), ctx.get("date_greg", ""), hc
+        remaining, ctx.get("date_text", ""), ctx.get("date_greg", "")
     )
 
     ctx["date_text"] = date_text

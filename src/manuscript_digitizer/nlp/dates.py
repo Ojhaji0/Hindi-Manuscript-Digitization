@@ -3,25 +3,19 @@
 from __future__ import annotations
 
 import re
-from datetime import date, datetime
+from datetime import date
 from typing import Optional, Tuple
 
 from .patterns import (
     DATE_DD_MM_YY_RE,
     DATE_DDMMYYYY_RE,
     HINDI_MONTH_MAP,
-    HINDI_MONTH_TO_NUM,
     PAKSHA_TITHI_RE,
     STANDARD_DATE_RE,
 )
+from .samvat import KRISHNA, SHUKLA, samvat_to_gregorian
 
-try:
-    from hindu_calendar import HinduCalendar  # noqa: F401 - optional dependency
-
-    HINDU_CALENDAR_AVAILABLE = True
-except ImportError:
-    HINDU_CALENDAR_AVAILABLE = False
-
+_PAKSHAS = {"सुदी": SHUKLA, "वदी": KRISHNA, "बदी": KRISHNA}
 
 _DATE_KEYWORD_RE = re.compile(r"(?:^|\s)(?:दिनांक|मिती|मिटी|तारीख)(?=\s|$)")
 
@@ -35,31 +29,27 @@ def _expand_year(year: str) -> int:
     return 2000 + value if 2000 + value <= this_year else 1900 + value
 
 
-def convert_hindu_date(hc, day_str, month_str, year_str) -> str:
-    if not HINDU_CALENDAR_AVAILABLE or not hc:
+def convert_hindu_date(day_str: str, month_str: str, year_str: str) -> str:
+    """
+    Gregorian date (YYYY-MM-DD) of a Vikram Samvat date, or "" if it cannot be read.
+
+    ``month_str`` is the month with its fortnight, such as "चैत सुदी" or "भादों बदी".
+    Months are counted purnimanta, as in North Indian ledgers.
+    """
+    parts = month_str.split()
+    if len(parts) != 2 or parts[1] not in _PAKSHAS:
         return ""
-    try:
-        day = int(day_str)
-        year = int(year_str)
-        std_month = HINDI_MONTH_MAP.get(re.sub(r"(सुदी|वदी|बदी)$", "", month_str.strip()).strip())
-        if not std_month:
-            return ""
-        month_num = HINDI_MONTH_TO_NUM.get(std_month)
-        if not month_num or not (1 <= day <= 32) or not (1000 < year < 3000):
-            return ""
-        obj = hc.find_regional_date(f"{day}/{month_num}/{year}")
-        if obj and obj.get("ce_date"):
-            return datetime.strptime(obj["ce_date"], "%d/%m/%Y").strftime("%Y-%m-%d")
-    except Exception:  # noqa: BLE001 - third-party calendar code may raise anything
-        pass
-    return ""
+    month = HINDI_MONTH_MAP.get(parts[0])
+    if not month or not day_str.isdigit() or not year_str.isdigit():
+        return ""
+    result = samvat_to_gregorian(int(year_str), month, _PAKSHAS[parts[1]], int(day_str))
+    return result.isoformat() if result else ""
 
 
 def extract_date(
     remaining: str,
     date_text: str = "",
     date_greg: str = "",
-    hc=None,
 ) -> Tuple[str, str, str]:
     """
     Find a ritual date in ``remaining``.
@@ -115,7 +105,7 @@ def extract_date(
 
     if temp_month and temp_day and temp_year and temp_paksha:
         date_text = f"{temp_month} {temp_paksha} {temp_day} सं. {temp_year}"
-        date_greg = convert_hindu_date(hc, temp_day, f"{temp_month} {temp_paksha}", temp_year)
+        date_greg = convert_hindu_date(temp_day, f"{temp_month} {temp_paksha}", temp_year)
 
     if date_text != original_date_text or temp_month:
         # Drop the keyword that introduced the date ("दिनांक", "मिती") once it is consumed.
