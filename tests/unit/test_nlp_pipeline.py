@@ -104,6 +104,40 @@ class TestHeaders:
         recs = extract("ठाकुर (राठौर) वासी ग्वालियर के\nप्रा0 हरि सिंह के भाई गोपाल")
         assert {(r.caste, r.subcaste, r.place) for r in recs} == {("ठाकुर", "राठौर", "ग्वालियर")}
 
+    def test_header_below_the_bahi_line_is_not_a_person(self):
+        recs = extract("बही नम्बर 12\nठाकुर (राठौर) वासी ग्वालियर के\nप्रा0 हरि सिंह के भाई गोपाल")
+        assert {(r.caste, r.subcaste, r.place) for r in recs} == {("ठाकुर", "राठौर", "ग्वालियर")}
+        assert all("वासी" not in r.given_name for r in recs)
+
+    def test_each_header_applies_to_the_entries_below_it(self):
+        recs = by_name(
+            extract(
+                "ठाकुर (राठौर) वासी ग्वालियर के\nप्रा0 हरि सिंह\n"
+                "जात राजपूत तोमर वासी नई दिल्ली\nप्रा0 रामदीन"
+            )
+        )
+        assert (recs["हरि सिंह"].caste, recs["हरि सिंह"].place) == ("ठाकुर", "ग्वालियर")
+        assert (recs["रामदीन"].caste, recs["रामदीन"].subcaste, recs["रामदीन"].place) == (
+            "राजपूत",
+            "तोमर",
+            "नई दिल्ली",
+        )
+
+    @pytest.mark.parametrize(
+        ("line", "expected"),
+        [
+            ("ठाकुर (राठौर) वासी ग्वालियर के", ("ठाकुर", "राठौर", "ग्वालियर")),
+            ("जात राजपूत वासी आगरा", ("राजपूत", "", "आगरा")),
+            ("ब्राह्मण वासी नरके", ("ब्राह्मण", "", "नरके")),  # a place ending in के is kept whole
+            ("प्रा0 हरि सिंह वासी आगरा के भाई गोपाल", None),  # an entry, not a header
+        ],
+    )
+    def test_place_header_parsing(self, line, expected):
+        from manuscript_digitizer.nlp.pipeline import match_place_header
+
+        found = match_place_header(line)
+        assert (found and (found["caste"], found["subcaste"], found["place"])) == expected
+
     def test_caste_line_carries_to_following_entries(self):
         recs = extract("जात राजपूत तोमर\nप्र0 रामदीन की लड़का सुरेश")
         assert {(r.caste, r.subcaste) for r in recs} == {("राजपूत", "तोमर")}

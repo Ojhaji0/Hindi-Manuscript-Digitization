@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import List
+from typing import Dict, List, Optional
 
 from ..models import PersonRecord
 from .entities import extract_entities
@@ -11,6 +11,28 @@ from .patterns import BAHI_RE, KNOWN_SURNAMES
 from .relations import extract_from_paragraph
 from .text import NEWLINE_MARKER, clean_text, segment_paragraphs
 from .validation import validate_records
+
+# "ठाकुर (राठौर) वासी ग्वालियर के", "जात राजपूत वासी आगरा", "राजपूत तोमर वासी नई दिल्ली"
+_PLACE_WORD = r"[^\s(),।]+"
+_PLACE_HEADER_RE = re.compile(
+    r"^[•'\"\s]*(?:जात\s+)?"
+    r"(?P<caste>[^\s(),।]+)"
+    r"(?:\s*\((?P<subcaste_paren>[^)]+)\)|\s+(?P<subcaste>(?!वासी\s)[^\s(),।]+))?"
+    rf"\s*वासी\s+(?P<place>{_PLACE_WORD}(?:\s+(?!(?:के|का|की|में)\s*$){_PLACE_WORD})?)"
+    r"(?:\s+(?:के|का|की|में))?\s*$"
+)
+
+
+def match_place_header(line: str) -> Optional[Dict[str, str]]:
+    """Caste, subcaste and place from a header line, or ``None`` if it is not one."""
+    m = _PLACE_HEADER_RE.match(line.replace(NEWLINE_MARKER, " ").strip())
+    if not m:
+        return None
+    return {
+        "caste": m.group("caste").strip(),
+        "subcaste": (m.group("subcaste_paren") or m.group("subcaste") or "").strip(),
+        "place": m.group("place").strip(),
+    }
 
 
 def run_nlp_pipeline(
@@ -48,30 +70,18 @@ def run_nlp_pipeline(
         "folio": "",
     }
 
-    # Detect pre-loop caste/subcaste/place header
-    if paragraphs:
-        csp_candidate = paragraphs[0].lstrip("• '\"").strip()
-        m_csp = re.match(
-            r"^\s*(?P<caste>[^\s(]+)\s*\((?P<subcaste>[^)]+)\)\s*वासी\s*(?P<place>.+)",
-            csp_candidate,
-        )
-        if not m_csp:
-            m_csp = re.match(
-                r"^\s*(?P<caste>[A-Za-zऀ-ॿ]+(?:\s+[A-Za-zऀ-ॿ]+)?)\s+वासी\s+(?P<place>.+)",
-                csp_candidate,
-            )
-        if m_csp:
-            context["caste"] = m_csp.group("caste").strip()
-            context["subcaste"] = m_csp.groupdict().get("subcaste", "").strip() or ""
-            context["place"] = m_csp.group("place").strip().rstrip(" के")
-            paragraphs[0] = ""
-
     all_records: List[PersonRecord] = []
     undated: List[PersonRecord] = []
     individual_counter = 1
 
     for idx, para in enumerate(paragraphs):
         if not para.strip():
+            continue
+
+        # A "caste (subcaste) वासी place" line sets the context for the entries below it.
+        header = match_place_header(para)
+        if header:
+            context.update(header)
             continue
 
         # Stage 3 – NER on this paragraph
