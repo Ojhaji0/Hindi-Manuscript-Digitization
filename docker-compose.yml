@@ -1,0 +1,65 @@
+# The full stack: PostgreSQL, the REST API and the Streamlit app.
+#
+#   docker compose up --build
+#   API docs  http://localhost:8000/docs
+#   Web app   http://localhost:8501
+#
+# Settings come from .env when it exists (see .env.example). To use Google
+# Vision instead of Tesseract, mount the key file and set
+# MANUSCRIPT_OCR_BACKEND=google and MANUSCRIPT_GOOGLE_CREDENTIALS.
+
+x-app: &app
+  build: .
+  image: manuscript-digitizer:latest
+  restart: unless-stopped
+  env_file:
+    - path: .env
+      required: false
+  environment: &app-env
+    MANUSCRIPT_DATABASE_URL: postgresql+psycopg://manuscripts:${POSTGRES_PASSWORD:-manuscripts}@db:5432/manuscripts
+  volumes:
+    - app-data:/app/data  # OCR cache and processing log
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: manuscripts
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-manuscripts}
+      POSTGRES_DB: manuscripts
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U manuscripts -d manuscripts"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    <<: *app
+    environment:
+      <<: *app-env
+      MANUSCRIPT_SERVICE: api
+      MANUSCRIPT_DEMO_DATA: ${MANUSCRIPT_DEMO_DATA:-true}
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  ui:
+    <<: *app
+    environment:
+      <<: *app-env
+      MANUSCRIPT_SERVICE: ui
+    ports:
+      - "8501:8501"
+    depends_on:
+      # The API creates the tables on start-up; the app waits so they are not created twice.
+      api:
+        condition: service_healthy
+
+volumes:
+  db-data:
+  app-data:
