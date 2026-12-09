@@ -1,5 +1,11 @@
 # Hindi Manuscript Digitization
 
+[![CI](https://github.com/Ojhaji0/Hindi-Manuscript-Digitization/actions/workflows/ci.yml/badge.svg)](https://github.com/Ojhaji0/Hindi-Manuscript-Digitization/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/Ojhaji0/Hindi-Manuscript-Digitization/graph/badge.svg)](https://codecov.io/gh/Ojhaji0/Hindi-Manuscript-Digitization)
+![Python](https://img.shields.io/badge/python-3.8%20%7C%203.10%20%7C%203.12%20%7C%203.13-blue)
+[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
+[![Checked with mypy](https://img.shields.io/badge/mypy-checked-2a6db2)](https://mypy-lang.org/)
+
 An end-to-end OCR and NLP pipeline for digitizing handwritten Hindi manuscripts (Bahi records — genealogical/ritual ledgers). Processes scanned images through image preprocessing, Google Cloud Vision OCR, entity recognition, relation extraction, and stores structured results in a searchable SQLite database.
 
 ---
@@ -37,6 +43,10 @@ Hindi-Manuscript-Digitization/
 │   ├── config.py          # Settings from environment / .env
 │   ├── logging_config.py  # Console or JSON logging
 │   └── cli.py             # `manuscript` command-line interface
+├── tests/
+│   ├── unit/              # Fast tests, no network: OCR engines are faked
+│   └── integration/       # Real Tesseract OCR on rendered Hindi pages
+├── .github/workflows/     # CI: lint, tests on 5 Python/OS combinations, OCR integration
 ├── notebooks/exploration/ # Original prototype notebooks
 ├── ground_truth/          # Annotation format (TEMPLATE.json)
 ├── data/                  # Runtime output: database, OCR cache, logs (git-ignored)
@@ -345,15 +355,45 @@ Each person record contains:
 
 ```bash
 pip install -e ".[dev,tesseract]"
-pre-commit install           # run the checks below on every commit
+pre-commit install           # run ruff and mypy on every commit
 pre-commit run --all-files   # or run them now
 ```
 
 | Tool | Purpose | Run alone |
 |---|---|---|
-| ruff | lint + import sorting + formatting | `ruff check src` / `ruff format src` |
+| ruff | lint + import sorting + formatting | `ruff check .` / `ruff format .` |
 | mypy | static type checking | `mypy` |
-| pytest | tests | `pytest` |
+| pytest | unit and integration tests, with coverage | `pytest --cov` |
 
-Configuration for all three lives in `pyproject.toml`. Errors raised by the package derive from
+Configuration for all of them lives in `pyproject.toml`. Errors raised by the package derive from
 `manuscript_digitizer.exceptions.ManuscriptError`; the CLI prints them as one-line messages.
+
+### Tests
+
+```bash
+pytest -m "not integration" --cov   # unit tests: ~220 tests, a few seconds, no network
+pytest -m integration               # real Tesseract OCR (skipped if it is not installed)
+```
+
+- **Unit tests** never call Google or Tesseract. A fake OCR engine stands in, so the cache,
+  batch resume, evaluation and CLI are all tested offline. The Vision client and pytesseract
+  are replaced with fakes to test retries, error handling and configuration checks.
+- **NLP regression tests** pin down the extraction rules on real Bahi phrasing: names that stop
+  at kinship words, `स्त्री` entries, conjoined names (`अजय व विजय`), caste lines and dates.
+- **Integration tests** render a Hindi line with a Devanagari font, OCR it with Tesseract and
+  run it through the whole pipeline into SQLite. They need `tesseract`, `hin.traineddata`
+  and a Devanagari font; set `REQUIRE_OCR=1` to make a missing install fail instead of skip.
+- Every test gets its own temporary data folder and no Google credentials, so a local `.env`
+  or database is never touched.
+
+### Continuous integration
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push and pull request:
+
+| Job | What it checks |
+|---|---|
+| Lint and type check | `ruff check`, `ruff format --check`, `mypy` on the oldest supported Python |
+| Tests | unit tests with coverage on Python 3.8, 3.10, 3.12, 3.13 (Ubuntu) and 3.12 (Windows); coverage must stay above 85% |
+| OCR integration | installs Tesseract with Hindi data and runs the integration tests |
+
+Dependabot opens monthly update PRs for Python packages and GitHub Actions.
