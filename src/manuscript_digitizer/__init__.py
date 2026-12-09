@@ -1,6 +1,6 @@
 """Hindi manuscript digitization: image preprocessing, OCR, entity extraction and search."""
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 from .nlp import run_nlp_pipeline
 from .ocr import detect_text

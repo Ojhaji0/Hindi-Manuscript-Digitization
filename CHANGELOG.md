@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-09
+
 ### Added
 - Vikram Samvat dates are converted to Gregorian dates by a new module,
   `nlp/samvat.py`, with no dependency. It computes the Sun and the Moon
@@ -15,12 +17,23 @@ All notable changes to this project are documented here. The format follows
   angle within 0.011° over 1600–2200; 4,998 of 5,000 random dates on the same
   day) and against published festival dates. Before, these dates kept only
   their text, so the web app showed no dated rituals for the sample pages.
+- Free hosted demo on Streamlit Community Cloud: `streamlit_app.py` loads the
+  sample pages and runs the web app with Tesseract, and `packages.txt` installs
+  Tesseract with its Hindi model. Hugging Face now needs a PRO account for
+  Docker Spaces; that workflow stays for those who have one.
+
+### Changed
+- `requirements.txt` installs the `tesseract` and `ui` extras.
+
+### Deprecated
+- The `hc_instance` argument of `run_nlp_pipeline` is ignored and warns; it will
+  be removed in 2.0.
 
 ### Removed
-- The optional `hindu_calendar` integration and the `hc_instance` / `hc`
-  parameters of `run_nlp_pipeline`, `extract_from_image`, `process_image`,
-  `extract_from_paragraph` and `extract_date`. It ignored the fortnight and
-  was never installed by any extra.
+- The optional `hindu_calendar` integration, which ignored the fortnight and was
+  never installed by any extra, with its `hc_instance` / `hc` parameters on the
+  internal helpers `extract_from_image`, `process_image`,
+  `extract_from_paragraph` and `extract_date`.
 
 ### Fixed
 - Family ids are unique across the database. The NLP numbers families per page
@@ -78,3 +91,7 @@ The prototype notebooks have become an installable, tested and deployable packag
 - Months spelled "क्वार", "कुंवार", "भादों" and "असाढ" are recognised; a date line in these
   months used to become a bogus person.
 - `query()` commits write statements and returns an empty list for them.
+
+[Unreleased]: https://github.com/Ojhaji0/Hindi-Manuscript-Digitization/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/Ojhaji0/Hindi-Manuscript-Digitization/compare/v1.0.0...v1.1.0
+[1.0.0]: https://github.com/Ojhaji0/Hindi-Manuscript-Digitization/releases/tag/v1.0.0
