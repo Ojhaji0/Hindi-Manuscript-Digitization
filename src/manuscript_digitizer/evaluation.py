@@ -58,6 +58,15 @@ def _normalize(s: str) -> str:
     return " ".join(str(s).strip().split()).lower()
 
 
+def _full_name(record: dict) -> str:
+    """Given name plus surname: the pipeline splits a known surname off, annotators may not."""
+    return " ".join(p for p in (record.get("Given Name", ""), record.get("Surname", "")) if p)
+
+
+def _with_full_name(record: dict) -> dict:
+    return {**record, "Given Name": _full_name(record)}
+
+
 def load_ground_truth(ground_truth_dir: str) -> List[dict]:
     """Load every ``*.json`` annotation file (TEMPLATE.json is skipped)."""
     samples = []
@@ -83,7 +92,7 @@ def _run_accuracy_pass(
 
     for gt in samples:
         file_name = gt["file_name"]
-        truth_records = gt.get("records", [])
+        truth_records = [_with_full_name(r) for r in gt.get("records", [])]
         total_truth += len(truth_records)
 
         # When an image folder is given, OCR is re-run so that preprocessing
@@ -103,7 +112,9 @@ def _run_accuracy_pass(
             logger.warning("No OCR text for %s, skipping", file_name)
             continue
 
-        predicted = [r.to_dict() for r in run_nlp_pipeline(ocr_text, file_name=file_name)]
+        predicted = [
+            _with_full_name(r.to_dict()) for r in run_nlp_pipeline(ocr_text, file_name=file_name)
+        ]
         total_predicted += len(predicted)
 
         matched = set()
@@ -118,8 +129,10 @@ def _run_accuracy_pass(
                 None,
             )
             if best is None:
+                # A person who is not in the truth: every value it carries is spurious.
                 for f in EVALUATED_FIELDS:
-                    field_counts[f]["fp"] += 1
+                    if pred.get(f, ""):
+                        field_counts[f]["fp"] += 1
                 continue
 
             matched.add(best)
@@ -127,13 +140,16 @@ def _run_accuracy_pass(
             all_correct = True
             for f in EVALUATED_FIELDS:
                 truth_val = truth.get(f, "")
+                pred_val = pred.get(f, "")
                 if not truth_val:
-                    continue
-                if _normalize(pred.get(f, "")) == _normalize(truth_val):
+                    continue  # not annotated: neither right nor wrong
+                if _normalize(pred_val) == _normalize(truth_val):
                     field_counts[f]["tp"] += 1
-                else:
-                    field_counts[f]["fp"] += 1
-                    all_correct = False
+                    continue
+                all_correct = False
+                field_counts[f]["fn"] += 1  # the true value was not found
+                if pred_val:
+                    field_counts[f]["fp"] += 1  # and a wrong one was given instead
             if all_correct:
                 perfect_matches += 1
 
@@ -144,9 +160,14 @@ def _run_accuracy_pass(
                         field_counts[f]["fn"] += 1
 
     per_field = {f: precision_recall_f1(**field_counts[f]) for f in EVALUATED_FIELDS}
+    # Average only over fields the ground truth actually annotates; a field with
+    # no true values has no meaningful F1 and would drag the mean towards zero.
+    scored = [f for f in EVALUATED_FIELDS if field_counts[f]["tp"] + field_counts[f]["fn"] > 0]
+    macro_f1 = sum(per_field[f]["f1"] for f in scored) / len(scored) if scored else 0.0
     return {
         "record_accuracy": round(perfect_matches / total_truth, 4) if total_truth else 0.0,
-        "macro_f1": round(sum(m["f1"] for m in per_field.values()) / len(per_field), 4),
+        "macro_f1": round(macro_f1, 4),
+        "scored_fields": scored,
         "per_field": per_field,
         "total_truth": total_truth,
         "total_predicted": total_predicted,

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional, Tuple
 
 from .patterns import (
@@ -21,6 +21,18 @@ try:
     HINDU_CALENDAR_AVAILABLE = True
 except ImportError:
     HINDU_CALENDAR_AVAILABLE = False
+
+
+_DATE_KEYWORD_RE = re.compile(r"(?:^|\s)(?:दिनांक|मिती|मिटी|तारीख)(?=\s|$)")
+
+
+def _expand_year(year: str) -> int:
+    """Two-digit years mean the most recent such year that is not in the future."""
+    value = int(year)
+    if len(year) != 2:
+        return value
+    this_year = date.today().year
+    return 2000 + value if 2000 + value <= this_year else 1900 + value
 
 
 def convert_hindu_date(hc, day_str, month_str, year_str) -> str:
@@ -56,6 +68,7 @@ def extract_date(
     paragraphs and are returned unchanged when no new date is found.
     Returns ``(date_text, date_greg, remaining_without_date)``.
     """
+    original_date_text = date_text
     temp_month: Optional[str] = None
     temp_paksha: Optional[str] = None
     temp_day: Optional[str] = None
@@ -78,7 +91,7 @@ def extract_date(
         try:
             d, mo = int(m_dmy2.group("day")), int(m_dmy2.group("month"))
             yr_s = m_dmy2.group("year")
-            yr = int(yr_s) + (2000 if len(yr_s) == 2 else 0)
+            yr = _expand_year(yr_s)
             if 1 <= d <= 31 and 1 <= mo <= 12 and 1900 <= yr <= 2300:
                 date_greg = f"{yr:04d}-{mo:02d}-{d:02d}"
         except ValueError:
@@ -104,4 +117,7 @@ def extract_date(
         date_text = f"{temp_month} {temp_paksha} {temp_day} सं. {temp_year}"
         date_greg = convert_hindu_date(hc, temp_day, f"{temp_month} {temp_paksha}", temp_year)
 
+    if date_text != original_date_text or temp_month:
+        # Drop the keyword that introduced the date ("दिनांक", "मिती") once it is consumed.
+        remaining = _DATE_KEYWORD_RE.sub(" ", remaining).strip()
     return date_text, date_greg, remaining

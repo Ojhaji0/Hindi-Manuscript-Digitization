@@ -6,8 +6,63 @@ Ported from the original prototype notebook. Patterns are compiled once at impor
 
 import re
 
-NAME_PART = r"[A-Za-zऀ-ॿ]+(?:-[A-Za-zऀ-ॿ]+)*"
+_LETTER = r"A-Za-zऀ-ॿ"
+
+# Words that are never part of a name: postpositions, conjunctions, kinship terms
+# and date / header keywords. Without this list a name pattern happily swallows
+# "राम कुमार बेटा" or "सीता देवी स्त्री" as one name.
+NON_NAME_WORDS = frozenset(
+    {
+        # postpositions and conjunctions
+        "के",
+        "की",
+        "का",
+        "कि",
+        "कु",
+        "व",
+        "और",
+        "तथा",
+        # kinship terms
+        "बेट",
+        "बेटा",
+        "बेटी",
+        "पोता",
+        "पोती",
+        "नाती",
+        "पिता",
+        "दादा",
+        "परदादा",
+        "माता",
+        "मामा",
+        "भाई",
+        "भतीजा",
+        "पत्नी",
+        "पति",
+        "पतोह",
+        "पतोहू",
+        "लड़का",
+        "लडका",
+        "लड़की",
+        "स्त्री",
+        "साये",
+        # headers and dates
+        "वासी",
+        "जात",
+        "मिती",
+        "मिटी",
+        "दिनांक",
+        "सम्बत",
+        "सुदी",
+        "वदी",
+        "बदी",
+    }
+)
+_NON_NAME_RE = "|".join(sorted((re.escape(w) for w in NON_NAME_WORDS), key=len, reverse=True))
+
+NAME_PART = rf"(?!(?:{_NON_NAME_RE})(?![{_LETTER}]))[{_LETTER}]+(?:-[{_LETTER}]+)*"
 MULTI_WORD_NAME = rf"{NAME_PART}(?:\s+{NAME_PART}){{0,2}}"
+# One or more names joined by commas or व / और / तथा: "गोपाल व मदन तथा किशन".
+NAME_LIST = rf"{MULTI_WORD_NAME}(?:\s*(?:,|।|;|/|\s(?:व|और|तथा)\s)\s*{MULTI_WORD_NAME})*"
 
 PRIMARY_MARKERS_RAW = sorted(
     [
@@ -34,60 +89,65 @@ PRIMARY_MARKERS_RAW = sorted(
     reverse=True,
 )
 
-_MARKERS_RE = "|".join(re.escape(m.lstrip("'\"• ")) for m in PRIMARY_MARKERS_RAW)
+MARKERS_RE = "|".join(re.escape(m.lstrip("'\"• ")) for m in PRIMARY_MARKERS_RAW)
 _NAME_CAP = rf"{MULTI_WORD_NAME}(?:\s+स्त्री\s+{MULTI_WORD_NAME})?|{NAME_PART}स्त्री{MULTI_WORD_NAME}|{MULTI_WORD_NAME}"
 
-PRIMARY_PERSON_MARKERS = re.compile(rf"({_MARKERS_RE})\s*({_NAME_CAP})")
+PRIMARY_PERSON_MARKERS = re.compile(rf"({MARKERS_RE})\s*({_NAME_CAP})")
 PRIMARY_PERSON_SELF_REL = re.compile(
-    rf"({_MARKERS_RE})\s*({_NAME_CAP})\s*(की|का|के)\s*(पतोह‌?|पतोहू‌?|लड़‌?का|लडका|बेटी|लड़की|पत्नी)"
+    rf"({MARKERS_RE})\s*({_NAME_CAP})\s*(की|का|के)\s*(पतोह‌?|पतोहू‌?|लड़‌?का|लडका|बेटी|लड़की|पत्नी)"
 )
 IMPLICIT_PRIMARY_BETA_POTA = re.compile(
     rf"^({MULTI_WORD_NAME}(?:\sशर्मा)?)\s+(बेटा|पोता|नाती)\s+({MULTI_WORD_NAME})\s*(?:के)?(?=\s|$)"
 )
 
 SELF_REL_TO_ANCESTOR = [
-    ("पिता", re.compile(rf"बेट\s*({MULTI_WORD_NAME})(?:\s*कि)?")),
+    # "बेटा X" and the abbreviation "बेट X" both name the father.
+    ("पिता", re.compile(rf"बेटा?(?![{_LETTER}])\s*({MULTI_WORD_NAME})(?:\s*कि)?")),
     ("दादा", re.compile(rf"पोता\s*({MULTI_WORD_NAME})(?:\s*कि)?")),
     ("परदादा", re.compile(rf"^पो-\s*({MULTI_WORD_NAME})(?:\s*कि)?")),
 ]
 OWNER_OF_REL = [
-    ("लड़का", re.compile(rf"({MULTI_WORD_NAME})\s+की\s+(?:लड़‌?का|लडका)\s*(.+)")),
-    ("बेटी", re.compile(rf"({MULTI_WORD_NAME})\s+की\s+(?:बेटी|लड़की)\s*(.+)")),
+    ("लड़का", re.compile(rf"({MULTI_WORD_NAME})\s+की\s+(?:लड़‌?का|लडका)\s*({NAME_LIST})")),
+    ("बेटी", re.compile(rf"({MULTI_WORD_NAME})\s+की\s+(?:बेटी|लड़की)\s*({NAME_LIST})")),
     ("पत्नी", re.compile(rf"({MULTI_WORD_NAME})\s+की\s+पत्नी\s*({MULTI_WORD_NAME})")),
     ("पतोह", re.compile(rf"({MULTI_WORD_NAME})\s+की\s+(?:पतोह‌?|पतोहू‌?)\s*({MULTI_WORD_NAME})")),
 ]
-_NLC = r"(.+)"
+_NLC = rf"({NAME_LIST})"
+# "के / की / का <relation> <names>" continues from the current subject.
+_POSS = r"(?:के|की|का)"
 IMPLIED_SUBJECT_REL = [
-    ("भाई", re.compile(r"^के\s+भाई\s*" + _NLC)),
-    ("लड़का", re.compile(r"^के\s+लड़का\s*" + _NLC)),
-    ("बेटा", re.compile(r"^के\s+बेटा\s*" + _NLC)),
-    ("बेटी", re.compile(r"^की\s+बेटी\s*" + _NLC)),
-    ("लड़की", re.compile(r"^की\s+लड़की\s*" + _NLC)),
-    ("पत्नी", re.compile(rf"^की\s+पत्नी\s*({MULTI_WORD_NAME})")),
-    ("पतोह", re.compile(rf"^की\s+(?:पतोह‌?|पतोहू‌?)\s*({MULTI_WORD_NAME})")),
-    ("माता", re.compile(rf"^के\s+साये\s+माता\s*({MULTI_WORD_NAME})")),
-    ("मामा", re.compile(rf"^के\s+मामा\s*({MULTI_WORD_NAME})")),
+    ("भाई", re.compile(rf"^{_POSS}\s+भाई\s*" + _NLC)),
+    ("लड़का", re.compile(rf"^{_POSS}\s+(?:लड़‌?का|लडका)\s*" + _NLC)),
+    ("बेटा", re.compile(rf"^{_POSS}\s+बेटा\s*" + _NLC)),
+    ("बेटी", re.compile(rf"^{_POSS}\s+बेटी\s*" + _NLC)),
+    ("लड़की", re.compile(rf"^{_POSS}\s+लड़की\s*" + _NLC)),
+    ("पत्नी", re.compile(rf"^{_POSS}\s+पत्नी\s*({MULTI_WORD_NAME})")),
+    ("पतोह", re.compile(rf"^{_POSS}\s+(?:पतोह‌?|पतोहू‌?)\s*({MULTI_WORD_NAME})")),
+    ("पिता", re.compile(rf"^{_POSS}\s+पिता\s*({MULTI_WORD_NAME})")),
+    ("दादा", re.compile(rf"^{_POSS}\s+दादा\s*({MULTI_WORD_NAME})")),
+    ("माता", re.compile(rf"^{_POSS}\s+(?:साये\s+)?माता\s*({MULTI_WORD_NAME})")),
+    ("मामा", re.compile(rf"^{_POSS}\s+मामा\s*({MULTI_WORD_NAME})")),
 ]
 IMPLIED_DIRECT_REL = [
-    ("भाई", re.compile(r"^भाई\s*(.+)")),
-    ("लड़का", re.compile(r"^लड़का\s*(.+)")),
-    ("बेटा", re.compile(r"^बेटा\s*(.+)")),
-    ("बेटी", re.compile(r"^बेटी\s*(.+)")),
-    ("लड़की", re.compile(r"^लड़की\s*(.+)")),
+    ("भाई", re.compile(rf"^भाई\s*({NAME_LIST})")),
+    ("लड़का", re.compile(rf"^लड़का\s*({NAME_LIST})")),
+    ("बेटा", re.compile(rf"^बेटा\s*({NAME_LIST})")),
+    ("बेटी", re.compile(rf"^बेटी\s*({NAME_LIST})")),
+    ("लड़की", re.compile(rf"^लड़की\s*({NAME_LIST})")),
     ("पिता", re.compile(rf"^पिता\s*({MULTI_WORD_NAME})")),
     ("दादा", re.compile(rf"^दादा\s*({MULTI_WORD_NAME})")),
     ("पोता", re.compile(rf"^पोता\s*({MULTI_WORD_NAME})")),
     ("पत्नी", re.compile(rf"^पत्नी\s*({MULTI_WORD_NAME})")),
     ("पतोह", re.compile(rf"^पतोह‌?\s*({MULTI_WORD_NAME})")),
     ("पतोहू", re.compile(rf"^पतोहू‌?\s*({MULTI_WORD_NAME})")),
-    ("भतीजा", re.compile(r"^भतीजा\s*(.+)")),
+    ("भतीजा", re.compile(rf"^भतीजा\s*({NAME_LIST})")),
     ("माता", re.compile(rf"^माता\s*({MULTI_WORD_NAME})")),
     ("मामा", re.compile(rf"^मामा\s*({MULTI_WORD_NAME})")),
 ]
 OWNER_KE_REL = [
-    ("भाई", re.compile(rf"^({MULTI_WORD_NAME})\s+के\s+भाई\s*(.+)")),
-    ("लड़का", re.compile(rf"^({MULTI_WORD_NAME})\s+के\s+लड़का\s*(.+)")),
-    ("बेटा", re.compile(rf"^({MULTI_WORD_NAME})\s+के\s+बेटा\s*(.+)")),
+    ("भाई", re.compile(rf"^({MULTI_WORD_NAME})\s+के\s+भाई\s*({NAME_LIST})")),
+    ("लड़का", re.compile(rf"^({MULTI_WORD_NAME})\s+के\s+लड़का\s*({NAME_LIST})")),
+    ("बेटा", re.compile(rf"^({MULTI_WORD_NAME})\s+के\s+बेटा\s*({NAME_LIST})")),
     ("पिता", re.compile(rf"^({MULTI_WORD_NAME})\s+के\s+पिता\s*({MULTI_WORD_NAME})")),
     ("पोता", re.compile(rf"^({MULTI_WORD_NAME})\s+के\s+पोता\s*({MULTI_WORD_NAME})")),
 ]
@@ -97,26 +157,7 @@ EXPLICIT_PAIR_REL = [
     ("भाई", re.compile(rf"^({MULTI_WORD_NAME})\s+भाई\s+({MULTI_WORD_NAME})(?=\s|$)")),
 ]
 
-INVALID_PARTICLES = {
-    "के",
-    "की",
-    "का",
-    "व",
-    "और",
-    "तथा",
-    "साये",
-    "नाती",
-    "पिता",
-    "लड़का",
-    "बेटा",
-    "भाई",
-    "दादा",
-    "पोता",
-    "माता",
-    "मामा",
-    "पत्नी",
-    "पतोह",
-    "भतीजा",
+INVALID_PARTICLES = NON_NAME_WORDS | {
     "संग",
     "संगे",
     "साथै",
@@ -126,6 +167,8 @@ INVALID_PARTICLES = {
     "वाले",
     "जी",
 }
+# Last words that mark a woman's name ("सीता देवी", "गंगा बाई").
+FEMALE_NAME_SUFFIXES = frozenset({"देवी", "बाई", "कुमारी", "बेगम"})
 KNOWN_SURNAMES = {
     "शर्मा",
     "सिंह",
@@ -220,5 +263,5 @@ DATE_DD_MM_YY_RE = re.compile(
     r"(?P<day>\d{1,2})[-./](?P<month>\d{1,2})[-./](?P<year>\d{2}(?:\d{2})?)"
 )
 PAKSHA_TITHI_RE = re.compile(r"^(सुदी|वदी|बदी)\s*(\d{1,2}|च|छ)")
-BAHI_RE = re.compile(r"(बही|वही)\s*([^\s]*(?:की)?)\s*(?:नम्बर|नं\.?|No\.?|नम्वर)\s*([^\s]+)")
+BAHI_RE = re.compile(r"(बही|वही)\s*([^\s]*(?:\s*की)?)\s*(?:नम्बर|नं\.?|No\.?|नम्वर)\s*([^\s]+)")
 FOLIO_RE = re.compile(r"(पद्मा|पन्ना|पत्र)\s*(\d+)", re.IGNORECASE)

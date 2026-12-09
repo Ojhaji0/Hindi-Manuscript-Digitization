@@ -38,14 +38,17 @@ def clean_name(raw: str) -> str:
     return name.strip("(). ")
 
 
+# Separators between names: punctuation, or the conjunctions व / और / तथा as
+# whole words. Matching व as a bare character would cut "विजय" or "देवी" apart.
+_NAME_SEPARATOR = re.compile(r"\s*[,।;/]\s*|(?:^|\s+)(?:व|और|तथा)(?=\s|$)\s*")
+
+
 def split_conjoined(chunk: str) -> List[str]:
-    """Split "राम व श्याम, मोहन" style lists into individual names."""
+    """Split "राम व श्याम, मोहन लाल" style lists into individual names."""
     if not chunk:
         return []
-    norm = re.sub(r"[\s,।;/]+(?:और|तथा)?[\s,।;/]*", " व ", chunk)
-    norm = re.sub(r"\s*व\s*", " व ", norm.strip())
     names = []
-    for part in norm.split(" व "):
+    for part in _NAME_SEPARATOR.split(chunk.strip()):
         n = clean_name(part.strip())
         if n and len(n) >= 2 and n.lower() not in INVALID_PARTICLES and not n.isdigit():
             names.append(n)

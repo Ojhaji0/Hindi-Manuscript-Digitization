@@ -8,12 +8,15 @@ from typing import List, Tuple
 from .dates import extract_date
 from .patterns import (
     EXPLICIT_PAIR_REL,
+    FEMALE_NAME_SUFFIXES,
     FOLIO_RE,
     IMPLICIT_PRIMARY_BETA_POTA,
     IMPLIED_DIRECT_REL,
     IMPLIED_SUBJECT_REL,
     INVALID_PARTICLES,
+    MARKERS_RE,
     MULTI_WORD_NAME,
+    NAME_PART,
     OWNER_KE_REL,
     OWNER_OF_REL,
     PRIMARY_PERSON_MARKERS,
@@ -21,6 +24,28 @@ from .patterns import (
     SELF_REL_TO_ANCESTOR,
 )
 from .text import clean_name, split_conjoined
+
+# "जात राजपूत तोमर": caste, then an optional subcaste that is not a primary marker.
+_CASTE_LINE_RE = re.compile(rf"जात\s+({NAME_PART})(?:\s+(?!{MARKERS_RE})({NAME_PART}))?")
+
+MALE_RELATIONS = frozenset(
+    {"भाई", "लड़का", "बेटा", "पिता", "दादा", "पोता", "मामा", "परदादा", "भतीजा", "पति"}
+)
+FEMALE_RELATIONS = frozenset({"बेटी", "लड़की", "पत्नी", "पतोह", "पतोहू", "माता"})
+
+
+def is_female_name(name: str) -> bool:
+    """True for names ending in a word such as देवी or बाई."""
+    parts = name.split()
+    return len(parts) > 1 and parts[-1] in FEMALE_NAME_SUFFIXES
+
+
+def gender_for_relation(relation_word: str) -> str:
+    if relation_word in MALE_RELATIONS:
+        return "पुरुष"
+    if relation_word in FEMALE_RELATIONS:
+        return "स्त्री"
+    return ""
 
 
 def confidence_score(match_type: str) -> float:
@@ -68,11 +93,13 @@ def extract_from_paragraph(
         ctx.get("subcaste", ""),
         ctx.get("place", ""),
     )
-    m_jat = re.match(r"जात\s+([^\s]+)(?:\s+([^\sप्रागसायेगांवजिलामितीलड़काबेटीभाईस्त्री]+))?", text)
+    m_jat = _CASTE_LINE_RE.match(text)
     if m_jat:
         line_caste = m_jat.group(1).strip()
         line_subcaste = (m_jat.group(2) or "").strip()
         text = text[m_jat.end() :].strip()
+        # A caste line applies to the entries that follow it.
+        ctx["caste"], ctx["subcaste"] = line_caste, line_subcaste
 
     # Enrich location from NLP if not already found
     if not line_place and nlp_entities.get("locations"):
@@ -92,7 +119,6 @@ def extract_from_paragraph(
 
     primary_name = ""
     primary_is_female = False
-    primary_desc = ""
     father_name = ""
     husband_name = ""
     wife_name = ""
@@ -103,10 +129,10 @@ def extract_from_paragraph(
     if marker_match:
         confidence_type = "explicit_marker"
         primary_name = clean_name(marker_match.group(2).strip())
-        if marker_match == m_psr:
-            primary_desc = marker_match.group(4).strip().replace("‌", "")
-        consumed = marker_match.group(0)
-        text_after_marker = text[marker_match.start() + len(consumed) :].strip()
+        # In "प्रा0 रामदीन की लड़का सुरेश" the relation describes the names that
+        # follow, so extraction resumes at "की लड़का ..." rather than after it.
+        resume_at = marker_match.end(2) if marker_match is m_psr else marker_match.end()
+        text_after_marker = text[resume_at:].strip()
 
         m_stri = re.match(rf"^({MULTI_WORD_NAME})\s+स्त्री\s+({MULTI_WORD_NAME})$", primary_name)
         if m_stri:
@@ -115,7 +141,7 @@ def extract_from_paragraph(
             primary_name = wife_name
             primary_is_female = True
         else:
-            primary_is_female = primary_desc in {"पतोह", "पतोहू", "बेटी", "लड़की", "पत्नी"}
+            primary_is_female = is_female_name(primary_name)
     else:
         m_imp = IMPLICIT_PRIMARY_BETA_POTA.match(text)
         if m_imp:
@@ -288,14 +314,7 @@ def extract_from_paragraph(
                         if not fn or len(fn) < 2 or fn.lower() in INVALID_PARTICLES or fn.isdigit():
                             continue
                         rel_s = f"{rel_kw} ({owner} का/की)"
-                        gdr = (
-                            "पुरुष"
-                            if rel_kw
-                            in {"भाई", "लड़का", "बेटा", "पिता", "दादा", "पोता", "मामा", "परदादा"}
-                            else "स्त्री"
-                            if rel_kw in {"बेटी", "लड़की", "पत्नी", "पतोह", "पतोहू", "माता"}
-                            else ""
-                        )
+                        gdr = gender_for_relation(rel_kw)
                         k = (fn.lower(), rel_s)
                         if k not in added:
                             individuals.append(

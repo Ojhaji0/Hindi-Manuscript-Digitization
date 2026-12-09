@@ -30,12 +30,12 @@ def run_nlp_pipeline(
 
     # Detect bahi number from full text
     if not bahi_number:
-        m_bahi = BAHI_RE.search(cleaned)
+        m_bahi = BAHI_RE.search(cleaned.replace(NEWLINE_MARKER, "\n"))
         if m_bahi:
             bahi_number = f"{m_bahi.group(1)} {m_bahi.group(2)} {m_bahi.group(3)}".strip()
 
-    # Stage 2
-    paragraphs = segment_paragraphs(cleaned)
+    # Stage 2. The bahi header ("बही खंगार की नम्बर 12") is metadata, not a person.
+    paragraphs = [BAHI_RE.sub("", p).strip() for p in segment_paragraphs(cleaned)]
 
     # Global context carried across paragraphs
     context = {
@@ -67,6 +67,7 @@ def run_nlp_pipeline(
             paragraphs[0] = ""
 
     all_records: List[PersonRecord] = []
+    undated: List[PersonRecord] = []
     individual_counter = 1
 
     for idx, para in enumerate(paragraphs):
@@ -78,7 +79,16 @@ def run_nlp_pipeline(
         nlp_ents = extract_entities(para_plain, nlp_client)
 
         # Stage 4 – relation extraction
+        previous_date = (context.get("date_text", ""), context.get("date_greg", ""))
         individuals, context = extract_from_paragraph(para, idx, context, nlp_ents, hc_instance)
+        new_date = (context.get("date_text", ""), context.get("date_greg", ""))
+
+        # A line holding only a date ("मिती चैत सुदी 5 सम्बत 1985") closes the entry
+        # above it, so it dates the people listed there that have no date yet.
+        if not individuals and new_date != previous_date:
+            for rec in undated:
+                rec.ritual_date_text, rec.ritual_date_gregorian = new_date
+            undated = []
 
         # Assemble full records
         for ind in individuals:
@@ -111,6 +121,8 @@ def run_nlp_pipeline(
                 additional_info=ind.get("Additional Information 1", ""),
             )
             all_records.append(record)
+            if not record.ritual_date_text:
+                undated.append(record)
             individual_counter += 1
 
     # Stage 5 – validate
