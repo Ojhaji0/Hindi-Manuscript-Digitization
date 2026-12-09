@@ -126,7 +126,7 @@ class TestPersons:
         assert "999" in missing.json()["detail"]
 
     def test_family(self, filled):
-        rows = filled.get("/families/F001").json()
+        rows = filled.get("/families/D1-F001").json()
         assert [r["given_name"] for r in rows] == ["राम", "श्याम"]
         assert filled.get("/families/F999").status_code == 404
 

@@ -7,7 +7,7 @@ All pages are synthetic: invented families written in the ledger's line formats,
 
 ## NLP extraction on clean text
 
-500 pages, 3289 persons, no OCR. 0.35 ms per page.
+500 pages, 3289 persons, no OCR. 0.49 ms per page.
 
 | Metric | Value |
 |---|---:|
@@ -39,19 +39,19 @@ CER is the character error rate of the OCR text (lower is better). Record F1 is 
 
 ## Database queries
 
-SQLite database with 5,000 documents and 34,035 persons (loaded in 78.8 s). Each row is a search the CLI, API and web app run, with the ritual join, pagination and total count; mean latency over 50 runs.
+SQLite database with 5,000 documents and 34,035 persons (loaded in 76.2 s). Each row is a search the CLI, API and web app run, with the ritual join, pagination and total count; mean latency over 50 runs.
 
 | Search | No indexes (ms) | With indexes (ms) | Reduction |
 |---|---:|---:|---:|
-| Name contains | 29.784 | 13.086 | 56.1% |
-| Caste + place | 29.560 | 12.061 | 59.2% |
-| Family lookup | 112.901 | 106.115 | 6.0% |
-| Rituals in one year | 5.100 | 2.026 | 60.3% |
-| Review queue | 7.001 | 1.015 | 85.5% |
-| Document with persons | 22.367 | 1.671 | 92.5% |
-| Dashboard stats | 10.943 | 7.188 | 34.3% |
-| **Average** | | | **56.3%** |
-| **All searches together** | | | **34.2%** |
+| Name contains | 30.729 | 13.136 | 57.3% |
+| Caste + place | 30.054 | 12.119 | 59.7% |
+| Family lookup | 3.718 | 0.800 | 78.5% |
+| Rituals in one year | 5.519 | 1.758 | 68.1% |
+| Review queue | 6.848 | 1.003 | 85.4% |
+| Document with persons | 22.858 | 1.602 | 93.0% |
+| Dashboard stats | 11.078 | 6.977 | 37.0% |
+| **Average** | | | **68.4%** |
+| **All searches together** | | | **66.3%** |
 
 Name, caste and place filters match substrings (`LIKE '%…%'`), which no B-tree index can serve; they still gain from the indexed join to rituals.
 
@@ -59,18 +59,18 @@ Fuzzy name search over every name in the database (median):
 
 | Query | Matches | Time (ms) |
 |---|---:|---:|
-| रामकुमार | 50 | 13.06 |
-| शन्कर लाल | 50 | 6.56 |
-| बिजय सिंह | 50 | 8.38 |
-| सिता देवी | 50 | 7.03 |
-| गोपल | 50 | 6.64 |
+| रामकुमार | 50 | 11.52 |
+| शन्कर लाल | 50 | 6.65 |
+| बिजय सिंह | 50 | 7.78 |
+| सिता देवी | 50 | 6.67 |
+| गोपल | 50 | 5.84 |
 
 ## OCR cache and parallel batch processing
 
-- **Cache:** 174 ms per page without the cache, 1.4 ms when the result is cached (99.2% less time).
-- **Batch, 1 worker(s):** 25 pages in 4.29 s (5.83 pages/s).
-- **Batch, 4 worker(s):** 25 pages in 2.08 s (12.02 pages/s).
-- **Parallel time saved:** 51.5%.
+- **Cache:** 178 ms per page without the cache, 1.4 ms when the result is cached (99.2% less time).
+- **Batch, 1 worker(s):** 25 pages in 4.37 s (5.72 pages/s).
+- **Batch, 4 worker(s):** 25 pages in 2.07 s (12.08 pages/s).
+- **Parallel time saved:** 52.6%.
 
 ## Reproduce
 

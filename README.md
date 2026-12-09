@@ -28,9 +28,9 @@ published, so the pages are generated and printed; handwritten pages score lower
 | OCR under scan defects (Tesseract `hin`) | Preprocessing keeps the character error rate at **1.3%** under noise, shadow, stains and wear, where raw OCR reaches 30–96% |
 | End-to-end extraction on damaged pages | Record F1 **~80%** with preprocessing vs 15–46% raw (shadowed, stained, noisy, worn pages) |
 | NLP extraction on clean text | **100%** F1 on 500 pages / 3,289 persons (regression baseline) |
-| Database searches, 34,000 persons | **56%** lower latency on average with indexes (up to 93% for document lookups) |
-| Fuzzy name search, 34,000 persons | **7–13 ms** per query |
-| OCR result cache | **99%** less time on repeated pages (174 ms → 1.4 ms) |
+| Database searches, 34,000 persons | **68%** lower latency on average with indexes (up to 93% for document lookups) |
+| Fuzzy name search, 34,000 persons | **6–12 ms** per query |
+| OCR result cache | **99%** less time on repeated pages (178 ms → 1.4 ms) |
 | Parallel batch processing | **52%** less wall time with 4 workers |
 
 The remaining OCR errors are mostly digits ("1" read as "4"), which cost dates and keep
@@ -259,7 +259,7 @@ manuscript search --name "राम कुमार"
 manuscript search --caste "राजपूत"
 manuscript search --place "आगरा"
 manuscript search --years 1900 1950
-manuscript search --family F042
+manuscript search --family D12-F003             # family F003 of document 12
 manuscript search --relation "पिता"
 manuscript search --flagged                       # low-confidence records for review
 manuscript search --fuzzy "रामकुमार"              # spelling-tolerant, ranked by similarity
@@ -445,7 +445,8 @@ TABLE locations    -- normalized unique place names
 **Indexes** on `persons(given_name, surname)`, `persons.caste`, `persons.place`,
 `persons.family_id`, `persons.flagged`, `rituals.ritual_date_gregorian`, `rituals.family_id`,
 `locations.normalized_name` and the foreign keys `persons.document_id`, `rituals.person_id` and
-`rituals.document_id`. Databases created by an older version get missing indexes on first start.
+`rituals.document_id`. Databases created by an older version get missing indexes on first start,
+and their page-local family ids are prefixed with the document id.
 `manuscript evaluate queries` measures each search with and without them.
 
 ---
@@ -467,7 +468,7 @@ Each person record contains:
 | Date of Ritual | Original date text from manuscript |
 | Date of Ritual (Gregorian) | Converted to YYYY-MM-DD |
 | Whose Ritual 1 | Primary person the ritual belongs to |
-| Family Id | Groups related individuals within a document block |
+| Family Id | Groups related individuals within a document block; numbered per page (F001, F002, ...) and stored as `D<document id>-F003` so it is unique across the database |
 | confidence | Extraction confidence score (0.0–1.0) |
 | flagged | True if below confidence threshold (needs review) |
 

@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- Family ids are unique across the database. The NLP numbers families per page
+  (F001, F002, ...), so every page had an "F001" and a family lookup returned
+  unrelated people from every page. Stored ids now carry the document id
+  (`D12-F003`); databases written by 1.0.0 are migrated on first start.
+  A family lookup on 34,000 persons now takes 0.8 ms instead of 106 ms, and the
+  benchmark's average search gain with indexes rose from 56% to 68%.
+
 ## [1.0.0] - 2026-12-09
 
 The prototype notebooks have become an installable, tested and deployable package.
