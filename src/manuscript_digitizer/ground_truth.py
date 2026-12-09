@@ -8,6 +8,7 @@ Instead of annotating from scratch, ``create_template``:
 
 ``clean_annotation`` strips the helper keys once an annotation is final.
 """
+
 from __future__ import annotations
 
 import json
@@ -16,7 +17,7 @@ import os
 from typing import Optional
 
 from .nlp import run_nlp_pipeline
-from .ocr import detect_text
+from .ocr import BackendArg, detect_text
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +36,7 @@ INSTRUCTIONS = (
     "STEP 2: In 'records', correct any wrong field values. "
     "STEP 3: Add missing people as new record objects. "
     "STEP 4: Run `manuscript ground-truth clean <file>` to remove helper keys. "
-    "Leave a field as \"\" if the information is absent from the image - do not guess."
+    'Leave a field as "" if the information is absent from the image - do not guess.'
 )
 
 
@@ -44,6 +45,7 @@ def create_template(
     output_dir: str,
     use_ocr: bool = True,
     overwrite: bool = False,
+    backend: BackendArg = None,
 ) -> Optional[str]:
     """
     Generate a pre-filled ground-truth JSON for one image.
@@ -60,9 +62,9 @@ def create_template(
     records = []
     if use_ocr:
         try:
-            ocr_text = detect_text(image_path, use_preprocessing=True, use_cache=True)
+            ocr_text = detect_text(image_path, use_preprocessing=True, backend=backend)
             if ocr_text.strip():
-                records = run_nlp_pipeline(ocr_text, file_name=file_name)
+                records = [r.to_dict() for r in run_nlp_pipeline(ocr_text, file_name=file_name)]
             else:
                 logger.warning("No text detected in %s", file_name)
         except Exception as exc:  # noqa: BLE001 - fall back to an empty template
@@ -75,14 +77,20 @@ def create_template(
             entry["_NEEDS_REVIEW"] = True
         clean_records.append(entry)
     if not clean_records:
-        clean_records = [{f: "" for f in FIELDS_TO_KEEP}]
+        clean_records = [dict.fromkeys(FIELDS_TO_KEEP, "")]
 
     os.makedirs(output_dir, exist_ok=True)
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(
-            {"_instructions": INSTRUCTIONS, "file_name": file_name,
-             "ocr_text": ocr_text, "records": clean_records},
-            f, ensure_ascii=False, indent=2,
+            {
+                "_instructions": INSTRUCTIONS,
+                "file_name": file_name,
+                "ocr_text": ocr_text,
+                "records": clean_records,
+            },
+            f,
+            ensure_ascii=False,
+            indent=2,
         )
     logger.info("Created %s (%d records pre-filled)", out_path, len(clean_records))
     return out_path

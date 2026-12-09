@@ -5,10 +5,11 @@ Every value can be overridden with an environment variable prefixed with
 ``MANUSCRIPT_`` (for example ``MANUSCRIPT_WORKERS=8``) or through a ``.env``
 file in the working directory. See ``.env.example`` for the full list.
 """
+
 import os
 from functools import lru_cache
 from pathlib import Path
-from typing import Optional
+from typing import Any, Literal, Optional
 
 from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -24,12 +25,13 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # Storage locations
+    # Storage locations. Paths left unset are derived from data_dir after loading,
+    # so every path below is a real Path once a Settings object exists.
     data_dir: Path = Path("data")
-    db_path: Optional[Path] = None
-    cache_db_path: Optional[Path] = None
-    processing_log_path: Optional[Path] = None
-    best_params_path: Optional[Path] = None
+    db_path: Path = Field(default=None, validate_default=False)
+    cache_db_path: Path = Field(default=None, validate_default=False)
+    processing_log_path: Path = Field(default=None, validate_default=False)
+    best_params_path: Path = Field(default=None, validate_default=False)
 
     # Google Cloud
     google_credentials: Optional[Path] = Field(
@@ -38,6 +40,12 @@ class Settings(BaseSettings):
             "MANUSCRIPT_GOOGLE_CREDENTIALS", "GOOGLE_APPLICATION_CREDENTIALS"
         ),
     )
+
+    # OCR engine
+    ocr_backend: Literal["google", "tesseract"] = "google"
+    ocr_max_retries: int = Field(default=3, ge=1, le=10)
+    tesseract_lang: str = "hin"
+    tesseract_cmd: Optional[str] = None
 
     # Pipeline behaviour
     workers: int = Field(default=4, ge=1, le=64)
@@ -49,7 +57,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     log_json: bool = False
 
-    def model_post_init(self, __context) -> None:
+    def model_post_init(self, __context: Any) -> None:
         defaults = {
             "db_path": "manuscripts.db",
             "cache_db_path": "ocr_cache.db",
@@ -65,9 +73,13 @@ class Settings(BaseSettings):
             os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = str(self.google_credentials)
 
     def ensure_data_dir(self) -> None:
-        for path in (self.db_path, self.cache_db_path, self.processing_log_path,
-                     self.best_params_path):
-            Path(path).parent.mkdir(parents=True, exist_ok=True)
+        for path in (
+            self.db_path,
+            self.cache_db_path,
+            self.processing_log_path,
+            self.best_params_path,
+        ):
+            path.parent.mkdir(parents=True, exist_ok=True)
 
     @property
     def has_google_credentials(self) -> bool:

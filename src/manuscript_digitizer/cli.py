@@ -1,9 +1,10 @@
 """Command-line interface: ``manuscript <command>``."""
+
 import json
 import logging
 import sys
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Any, List, NoReturn, Optional, Tuple
 
 import typer
 from rich.console import Console
@@ -12,6 +13,7 @@ from rich.table import Table
 
 from . import __version__
 from .config import get_settings
+from .exceptions import ManuscriptError
 from .logging_config import setup_logging
 
 app = typer.Typer(
@@ -21,8 +23,9 @@ app = typer.Typer(
     add_completion=False,
 )
 evaluate_app = typer.Typer(help="Measure accuracy and performance.", no_args_is_help=True)
-ground_truth_app = typer.Typer(help="Create and clean ground-truth annotations.",
-                               no_args_is_help=True)
+ground_truth_app = typer.Typer(
+    help="Create and clean ground-truth annotations.", no_args_is_help=True
+)
 app.add_typer(evaluate_app, name="evaluate")
 app.add_typer(ground_truth_app, name="ground-truth")
 
@@ -30,7 +33,13 @@ console = Console()
 logger = logging.getLogger("manuscript_digitizer.cli")
 
 
-def _fail(message: str) -> None:
+def _backend_option() -> Any:
+    return typer.Option(
+        None, "--backend", "-b", help="OCR engine: google or tesseract (default from settings)."
+    )
+
+
+def _fail(message: str) -> NoReturn:
     console.print(f"[bold red]Error:[/] {message}")
     raise typer.Exit(code=1)
 
@@ -74,10 +83,16 @@ def _version_callback(value: bool) -> None:
 @app.callback()
 def main(
     log_level: Optional[str] = typer.Option(
-        None, "--log-level", help="DEBUG, INFO, WARNING or ERROR (default from settings)."),
+        None, "--log-level", help="DEBUG, INFO, WARNING or ERROR (default from settings)."
+    ),
     json_logs: bool = typer.Option(False, "--json-logs", help="Emit logs as JSON lines."),
-    version: bool = typer.Option(False, "--version", callback=_version_callback,
-                                 is_eager=True, help="Show the version and exit."),
+    version: bool = typer.Option(
+        False,
+        "--version",
+        callback=_version_callback,
+        is_eager=True,
+        help="Show the version and exit.",
+    ),
 ) -> None:
     # Devanagari output must not crash on consoles or pipes with a legacy code page.
     for stream in (sys.stdout, sys.stderr):
@@ -90,6 +105,7 @@ def main(
 # ---------------------------------------------------------------------------
 # Pipeline
 # ---------------------------------------------------------------------------
+
 
 @app.command("init-db")
 def init_db_cmd() -> None:
@@ -105,34 +121,44 @@ def init_db_cmd() -> None:
 @app.command()
 def process(
     image_dir: Path = typer.Argument(..., help="Folder with manuscript images."),
-    workers: Optional[int] = typer.Option(None, "--workers", "-w", min=1,
-                                          help="Parallel OCR workers."),
+    workers: Optional[int] = typer.Option(
+        None, "--workers", "-w", min=1, help="Parallel OCR workers."
+    ),
     no_cache: bool = typer.Option(False, "--no-cache", help="Ignore the OCR response cache."),
-    no_preprocess: bool = typer.Option(False, "--no-preprocess",
-                                       help="Send raw images to OCR."),
+    no_preprocess: bool = typer.Option(False, "--no-preprocess", help="Send raw images to OCR."),
     params_file: Optional[Path] = typer.Option(
-        None, "--params", help="Preprocessing params JSON (default: saved tuning result)."),
+        None, "--params", help="Preprocessing params JSON (default: saved tuning result)."
+    ),
+    backend: Optional[str] = _backend_option(),
 ) -> None:
     """Run OCR + NLP on every image in a folder and store the results."""
     from .batch import run_batch
+    from .ocr import get_backend
     from .tuning import load_params
 
     _require_dir(image_dir, "Image folder")
+    get_backend(backend).check_available()  # report setup problems before the progress bar
     if params_file and not params_file.exists():
         _fail(f"Params file not found: {params_file}")
     params = load_params(str(params_file) if params_file else None)
     if params:
         logger.info("Using preprocessing params: %s", params)
 
-    with Progress(TextColumn("[bold]Processing"), BarColumn(), MofNCompleteColumn(),
-                  TimeElapsedColumn(), console=console) as progress:
+    with Progress(
+        TextColumn("[bold]Processing"),
+        BarColumn(),
+        MofNCompleteColumn(),
+        TimeElapsedColumn(),
+        console=console,
+    ) as progress:
         task = progress.add_task("images", total=None)
 
         def on_result(result, index, total):
             progress.update(task, completed=index, total=total)
             if result.status != "success":
                 progress.console.print(
-                    f"  [yellow]{result.status}[/] {result.file_name}: {result.error_message}")
+                    f"  [yellow]{result.status}[/] {result.file_name}: {result.error_message}"
+                )
 
         summary = run_batch(
             str(image_dir),
@@ -140,17 +166,22 @@ def process(
             use_preprocessing=False if no_preprocess else None,
             use_cache=False if no_cache else None,
             preprocess_params=params or None,
+            backend=backend,
             on_result=on_result,
         )
 
     settings = get_settings()
     table = Table(title="Batch summary", show_header=False)
     for label, value in [
-        ("Images found", summary.total), ("Already done (skipped)", summary.skipped),
-        ("Succeeded", summary.success), ("No text", summary.empty),
-        ("Failed", summary.failed), ("Elapsed", f"{summary.elapsed_sec}s"),
+        ("Images found", summary.total),
+        ("Already done (skipped)", summary.skipped),
+        ("Succeeded", summary.success),
+        ("No text", summary.empty),
+        ("Failed", summary.failed),
+        ("Elapsed", f"{summary.elapsed_sec}s"),
         ("Avg per image", f"{summary.avg_sec_per_image}s"),
-        ("Database", str(settings.db_path)), ("Log", str(settings.processing_log_path)),
+        ("Database", str(settings.db_path)),
+        ("Log", str(settings.processing_log_path)),
     ]:
         table.add_row(label, str(value))
     console.print(table)
@@ -162,28 +193,35 @@ def process(
 # Search
 # ---------------------------------------------------------------------------
 
+
 @app.command()
 def search(
     name: Optional[str] = typer.Option(None, "--name", help="Person name (partial match)."),
     caste: Optional[str] = typer.Option(None, "--caste", help="Caste (partial match)."),
     place: Optional[str] = typer.Option(None, "--place", help="Village / place of origin."),
     years: Optional[Tuple[int, int]] = typer.Option(
-        None, "--years", help="Gregorian year range, e.g. --years 1900 1950."),
+        None, "--years", help="Gregorian year range, e.g. --years 1900 1950."
+    ),
     family: Optional[str] = typer.Option(None, "--family", help="Family id, e.g. F042."),
     relation: Optional[str] = typer.Option(None, "--relation", help="Relation, e.g. पिता."),
-    flagged: bool = typer.Option(False, "--flagged",
-                                 help="Low-confidence records that need review."),
+    flagged: bool = typer.Option(
+        False, "--flagged", help="Low-confidence records that need review."
+    ),
     export: Optional[Path] = typer.Option(None, "--export", help="Save results to .xlsx or .csv."),
 ) -> None:
     """Search extracted records. Give exactly one filter."""
     from . import search as s
 
     db = _require_db()
-    chosen = [(v is not None and v is not False) for v in (name, caste, place, years,
-                                                           family, relation, flagged)]
+    chosen = [
+        (v is not None and v is not False)
+        for v in (name, caste, place, years, family, relation, flagged)
+    ]
     if sum(chosen) != 1:
-        _fail("Give exactly one filter: --name, --caste, --place, --years, --family, "
-              "--relation or --flagged.")
+        _fail(
+            "Give exactly one filter: --name, --caste, --place, --years, --family, "
+            "--relation or --flagged."
+        )
 
     if name:
         rows, ms = s.search_by_name(name, db)
@@ -225,32 +263,36 @@ def stats() -> None:
 # Data tools
 # ---------------------------------------------------------------------------
 
+
 @app.command()
 def augment(
     input_dir: Path = typer.Argument(..., help="Folder with original images."),
     output_dir: Path = typer.Argument(..., help="Where augmented images are written."),
-    variants: int = typer.Option(5, "--variants", "-n", min=1,
-                                 help="Variants per image (max 18)."),
+    variants: int = typer.Option(5, "--variants", "-n", min=1, help="Variants per image (max 18)."),
     seed: int = typer.Option(42, "--seed", help="Random seed for reproducible noise."),
 ) -> None:
     """Generate rotated / noisy / blurred variants for robustness testing."""
     from .augmentation import AUG_CONFIGS, augment_folder
 
     _require_dir(input_dir, "Input folder")
-    count = augment_folder(str(input_dir), str(output_dir),
-                           max_variants=min(variants, len(AUG_CONFIGS)), seed=seed)
+    count = augment_folder(
+        str(input_dir), str(output_dir), max_variants=min(variants, len(AUG_CONFIGS)), seed=seed
+    )
     console.print(f"Generated {count} images in [cyan]{output_dir}[/]")
 
 
 @app.command()
 def tune(
-    ground_truth: Path = typer.Option(..., "--ground-truth", "-g",
-                                      help="Folder with ground-truth JSON."),
+    ground_truth: Path = typer.Option(
+        ..., "--ground-truth", "-g", help="Folder with ground-truth JSON."
+    ),
     images: Path = typer.Option(..., "--images", "-i", help="Folder with the source images."),
     max_combinations: int = typer.Option(50, "--max-combinations", min=1),
     save: bool = typer.Option(False, "--save", help="Save the best params for `process`."),
-    output: Optional[Path] = typer.Option(None, "--output", "-o",
-                                          help="Write the full report as JSON."),
+    output: Optional[Path] = typer.Option(
+        None, "--output", "-o", help="Write the full report as JSON."
+    ),
+    backend: Optional[str] = _backend_option(),
 ) -> None:
     """Grid-search preprocessing parameters by OCR character error rate."""
     from .tuning import save_params
@@ -258,16 +300,13 @@ def tune(
 
     _require_dir(ground_truth, "Ground-truth folder")
     _require_dir(images, "Image folder")
-    if not get_settings().has_google_credentials:
-        _fail("Google credentials are not configured; tuning needs the Vision API.")
 
     def on_trial(i, total, params, cer):
         console.print(f"  [{i:>3}/{total}] CER={cer:.4f}  {params}")
 
-    try:
-        report = run_tune(str(ground_truth), str(images), max_combinations, on_trial=on_trial)
-    except ValueError as exc:
-        _fail(str(exc))
+    report = run_tune(
+        str(ground_truth), str(images), max_combinations, backend=backend, on_trial=on_trial
+    )
 
     table = Table(title="Top 5 parameter sets")
     table.add_column("#")
@@ -286,47 +325,54 @@ def tune(
 # Evaluation
 # ---------------------------------------------------------------------------
 
+
 @evaluate_app.command("accuracy")
 def evaluate_accuracy_cmd(
     ground_truth: Path = typer.Option(..., "--ground-truth", "-g"),
     images: Optional[Path] = typer.Option(
-        None, "--images", "-i", help="Re-run OCR on these images instead of using stored text."),
-    compare: bool = typer.Option(False, "--compare",
-                                 help="Compare raw vs preprocessed images (needs --images)."),
+        None, "--images", "-i", help="Re-run OCR on these images instead of using stored text."
+    ),
+    compare: bool = typer.Option(
+        False, "--compare", help="Compare raw vs preprocessed images (needs --images)."
+    ),
     no_preprocess: bool = typer.Option(False, "--no-preprocess"),
-    output: Optional[Path] = typer.Option(None, "--output", "-o",
-                                          help="Write the report as JSON."),
+    output: Optional[Path] = typer.Option(None, "--output", "-o", help="Write the report as JSON."),
+    backend: Optional[str] = _backend_option(),
 ) -> None:
     """Field-level precision / recall / F1 against ground truth."""
     from .evaluation import EVALUATED_FIELDS, evaluate_accuracy
     from .tuning import load_params
 
     _require_dir(ground_truth, "Ground-truth folder")
-    try:
-        report = evaluate_accuracy(
-            str(ground_truth), str(images) if images else None,
-            use_preprocessing=not no_preprocess, preprocess_params=load_params() or None,
-            compare_baseline=compare,
-        )
-    except ValueError as exc:
-        _fail(str(exc))
+    report = evaluate_accuracy(
+        str(ground_truth),
+        str(images) if images else None,
+        use_preprocessing=not no_preprocess,
+        preprocess_params=load_params() or None,
+        compare_baseline=compare,
+        backend=backend,
+    )
 
     for label, m in report["passes"].items():
-        table = Table(title=f"{label}: record accuracy {m['record_accuracy'] * 100:.1f}%, "
-                            f"macro F1 {m['macro_f1'] * 100:.1f}%")
+        table = Table(
+            title=f"{label}: record accuracy {m['record_accuracy'] * 100:.1f}%, "
+            f"macro F1 {m['macro_f1'] * 100:.1f}%"
+        )
         table.add_column("Field")
         for col in ("Precision", "Recall", "F1"):
             table.add_column(col, justify="right")
         for field in EVALUATED_FIELDS:
             fm = m["per_field"][field]
-            table.add_row(field, f"{fm['precision']:.4f}", f"{fm['recall']:.4f}",
-                          f"{fm['f1']:.4f}")
+            table.add_row(field, f"{fm['precision']:.4f}", f"{fm['recall']:.4f}", f"{fm['f1']:.4f}")
         console.print(table)
-        console.print(f"  truth records {m['total_truth']}, predicted {m['total_predicted']}, "
-                      f"perfect matches {m['perfect_matches']}\n")
+        console.print(
+            f"  truth records {m['total_truth']}, predicted {m['total_predicted']}, "
+            f"perfect matches {m['perfect_matches']}\n"
+        )
     if report["improvement_pct"] is not None:
-        console.print(f"[bold]Record accuracy change from preprocessing: "
-                      f"{report['improvement_pct']:+.1f}%[/]")
+        console.print(
+            f"[bold]Record accuracy change from preprocessing: {report['improvement_pct']:+.1f}%[/]"
+        )
     _write_report(report, output)
 
 
@@ -344,8 +390,12 @@ def evaluate_queries_cmd(
     for col in ("Before (ms)", "After (ms)", "Reduction"):
         table.add_column(col, justify="right")
     for r in report["queries"]:
-        table.add_row(r["query"], f"{r['before_ms']:.4f}", f"{r['after_ms']:.4f}",
-                      f"{r['reduction_pct']:.1f}%")
+        table.add_row(
+            r["query"],
+            f"{r['before_ms']:.4f}",
+            f"{r['after_ms']:.4f}",
+            f"{r['reduction_pct']:.1f}%",
+        )
     console.print(table)
     console.print(f"[bold]Average reduction: {report['avg_reduction_pct']}%[/]")
     _write_report(report, output)
@@ -357,23 +407,25 @@ def evaluate_inference_cmd(
     runs: int = typer.Option(3, "--runs", min=1),
     max_images: int = typer.Option(10, "--max-images", min=1),
     output: Optional[Path] = typer.Option(None, "--output", "-o"),
+    backend: Optional[str] = _backend_option(),
 ) -> None:
-    """OCR latency without vs with the response cache (calls the Vision API)."""
+    """OCR latency without vs with the response cache (runs real OCR calls)."""
     from .evaluation import benchmark_inference
 
     _require_dir(images, "Image folder")
-    try:
-        report = benchmark_inference(str(images), runs=runs, max_images=max_images)
-    except ValueError as exc:
-        _fail(str(exc))
+    report = benchmark_inference(str(images), runs=runs, max_images=max_images, backend=backend)
 
     table = Table(title=f"OCR latency, {runs} runs each")
     table.add_column("Image")
     for col in ("No cache (ms)", "With cache (ms)", "Speedup"):
         table.add_column(col, justify="right")
     for r in report["images"]:
-        table.add_row(r["image"], f"{r['no_cache_ms']:.2f}", f"{r['with_cache_ms']:.2f}",
-                      f"{r['speedup_pct']:.1f}%")
+        table.add_row(
+            r["image"],
+            f"{r['no_cache_ms']:.2f}",
+            f"{r['with_cache_ms']:.2f}",
+            f"{r['speedup_pct']:.1f}%",
+        )
     console.print(table)
     console.print(f"[bold]Average speedup: {report['speedup_pct']}%[/]")
     _write_report(report, output)
@@ -383,12 +435,14 @@ def evaluate_inference_cmd(
 # Ground truth
 # ---------------------------------------------------------------------------
 
+
 @ground_truth_app.command("create")
 def ground_truth_create(
     source: Path = typer.Argument(..., help="An image, or a folder of images."),
     output_dir: Path = typer.Option(Path("ground_truth"), "--output-dir", "-o"),
     no_ocr: bool = typer.Option(False, "--no-ocr", help="Write empty templates only."),
     overwrite: bool = typer.Option(False, "--overwrite"),
+    backend: Optional[str] = _backend_option(),
 ) -> None:
     """Write pre-filled annotation templates to correct by hand."""
     from .batch import list_images
@@ -404,11 +458,16 @@ def ground_truth_create(
         _fail(f"No supported images found in {source}")
 
     created = sum(
-        1 for img in targets
-        if create_template(img, str(output_dir), use_ocr=not no_ocr, overwrite=overwrite)
+        1
+        for img in targets
+        if create_template(
+            img, str(output_dir), use_ocr=not no_ocr, overwrite=overwrite, backend=backend
+        )
     )
-    console.print(f"Created {created} template(s) in [cyan]{output_dir}[/] "
-                  f"({len(targets) - created} already existed).")
+    console.print(
+        f"Created {created} template(s) in [cyan]{output_dir}[/] "
+        f"({len(targets) - created} already existed)."
+    )
 
 
 @ground_truth_app.command("clean")
@@ -429,6 +488,7 @@ def ground_truth_clean(
 # Settings
 # ---------------------------------------------------------------------------
 
+
 @app.command("config")
 def show_config() -> None:
     """Show the effective settings (from defaults, .env and environment)."""
@@ -439,3 +499,12 @@ def show_config() -> None:
             value = "set" if settings.has_google_credentials else "not set"
         table.add_row(key, str(value))
     console.print(table)
+
+
+def run() -> None:
+    """Console entry point: show pipeline errors as one line instead of a traceback."""
+    try:
+        app(prog_name="manuscript")
+    except ManuscriptError as exc:
+        console.print(f"[bold red]Error:[/] {exc}")
+        sys.exit(1)

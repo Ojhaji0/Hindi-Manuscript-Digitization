@@ -29,18 +29,80 @@ dependencies = [
     "pydantic-settings>=2.2",
     "typer>=0.9",
     "rich>=13.0",
+    "tenacity>=8.2",
 ]
 
 [project.optional-dependencies]
+tesseract = [
+    "pytesseract>=0.3.10",
+    "Pillow>=9.0",
+]
 dev = [
     "pytest>=8.0",
+    "ruff>=0.6",
+    "mypy>=1.10",
+    "pre-commit>=3.5",
+    "pandas-stubs",
 ]
 
 [project.scripts]
-manuscript = "manuscript_digitizer.cli:app"
+manuscript = "manuscript_digitizer.cli:run"
 
 [project.urls]
 Repository = "https://github.com/Ojhaji0/Hindi-Manuscript-Digitization"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+# --------------------------------------------------------------------------
+# Tooling
+# --------------------------------------------------------------------------
+
+[tool.ruff]
+line-length = 100
+target-version = "py38"
+src = ["src"]
+extend-exclude = ["notebooks"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W",   # pycodestyle
+    "F",        # pyflakes
+    "I",        # import sorting
+    "B",        # bugbear
+    "UP",       # pyupgrade
+    "SIM",      # simplifications
+    "C4",       # comprehensions
+    "RUF",      # ruff-specific
+    "BLE",      # blind except must be justified
+]
+ignore = [
+    "RUF001", "RUF002", "RUF003",  # Devanagari and typographic characters are intentional
+    "UP006", "UP007", "UP045",     # keep typing.List / Optional while 3.8 is supported
+    "UP035",
+    "B008",                        # typer.Option() in defaults is the Typer idiom
+]
+
+[tool.ruff.lint.per-file-ignores]
+"src/manuscript_digitizer/nlp/patterns.py" = ["E501"]  # long regex lines read better unwrapped
+"src/manuscript_digitizer/augmentation.py" = ["E501", "E241"]  # aligned config table
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.mypy]
+python_version = "3.8"
+files = ["src"]
+warn_unused_ignores = true
+warn_redundant_casts = true
+no_implicit_optional = true
+check_untyped_defs = true
+
+[[tool.mypy.overrides]]
+module = [
+    "cv2.*", "pytesseract.*", "google.*", "hindu_calendar.*",
+]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -10,6 +10,7 @@ Features:
   - Per-image timing for benchmarking
   - Processing log CSV for audit trail
 """
+
 from __future__ import annotations
 
 import csv
@@ -24,11 +25,12 @@ from typing import Callable, List, Optional, Set
 
 from .config import SUPPORTED_IMAGE_EXTENSIONS, get_settings
 from .nlp import run_nlp_pipeline
-from .ocr import detect_text
+from .ocr import BackendArg, OCRBackend, detect_text, get_backend
 from .storage import build_indexes, init_db, write_records
 
 try:
     from google.cloud import language_v1
+
     _NLP_AVAILABLE = True
 except ImportError:
     _NLP_AVAILABLE = False
@@ -36,8 +38,12 @@ except ImportError:
 logger = logging.getLogger(__name__)
 
 LOG_FIELDS = [
-    "file_name", "timestamp", "status", "records_extracted",
-    "processing_time_sec", "error_message",
+    "file_name",
+    "timestamp",
+    "status",
+    "records_extracted",
+    "processing_time_sec",
+    "error_message",
 ]
 
 
@@ -73,6 +79,7 @@ class BatchSummary:
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
 
 def list_images(folder: str) -> List[str]:
     return sorted(
@@ -112,6 +119,7 @@ def _make_nlp_client():
 def _make_hindu_calendar():
     try:
         from hindu_calendar import HinduCalendar
+
         return HinduCalendar(method="hindi", city="auto")
     except Exception:  # noqa: BLE001 - optional dependency
         return None
@@ -120,6 +128,7 @@ def _make_hindu_calendar():
 # ---------------------------------------------------------------------------
 # Single image
 # ---------------------------------------------------------------------------
+
 
 def process_image(
     image_path: str,
@@ -130,6 +139,7 @@ def process_image(
     use_cache: bool = True,
     confidence_threshold: float = 0.5,
     db_path: Optional[str] = None,
+    backend: Optional[OCRBackend] = None,
 ) -> ImageResult:
     start = time.perf_counter()
     file_name = os.path.basename(image_path)
@@ -143,10 +153,12 @@ def process_image(
             use_preprocessing=use_preprocessing,
             preprocess_params=preprocess_params,
             use_cache=use_cache,
+            backend=backend,
         )
         if not raw_text.strip():
-            return ImageResult(file_name, "empty", processing_time_sec=_elapsed(),
-                               error_message="No text detected")
+            return ImageResult(
+                file_name, "empty", processing_time_sec=_elapsed(), error_message="No text detected"
+            )
 
         records = run_nlp_pipeline(
             raw_text,
@@ -156,18 +168,21 @@ def process_image(
             confidence_threshold=confidence_threshold,
         )
         write_records(records, file_name=file_name, db_path=db_path)
-        return ImageResult(file_name, "success", records_extracted=len(records),
-                           processing_time_sec=_elapsed())
+        return ImageResult(
+            file_name, "success", records_extracted=len(records), processing_time_sec=_elapsed()
+        )
 
-    except Exception as exc:  # noqa: BLE001 - one bad page must not stop the batch
+    except Exception as exc:
         logger.exception("Failed to process %s", file_name)
-        return ImageResult(file_name, "failed", processing_time_sec=_elapsed(),
-                           error_message=str(exc)[:300])
+        return ImageResult(
+            file_name, "failed", processing_time_sec=_elapsed(), error_message=str(exc)[:300]
+        )
 
 
 # ---------------------------------------------------------------------------
 # Batch
 # ---------------------------------------------------------------------------
+
 
 def run_batch(
     image_folder: str,
@@ -177,6 +192,7 @@ def run_batch(
     use_cache: Optional[bool] = None,
     log_path: Optional[str] = None,
     db_path: Optional[str] = None,
+    backend: BackendArg = None,
     on_result: Optional[Callable[[ImageResult, int, int], None]] = None,
 ) -> BatchSummary:
     """
@@ -188,12 +204,17 @@ def run_batch(
     """
     settings = get_settings()
     workers = workers or settings.workers
-    use_preprocessing = settings.use_preprocessing if use_preprocessing is None else use_preprocessing
+    use_preprocessing = (
+        settings.use_preprocessing if use_preprocessing is None else use_preprocessing
+    )
     use_cache = settings.use_cache if use_cache is None else use_cache
     log_path = str(log_path or settings.processing_log_path)
     db_path = str(db_path or settings.db_path)
     Path(log_path).parent.mkdir(parents=True, exist_ok=True)
 
+    # Fail fast on a missing credential or binary instead of once per image.
+    engine = get_backend(backend)
+    engine.check_available()
     init_db(db_path)
 
     all_images = list_images(image_folder)
@@ -205,8 +226,14 @@ def run_batch(
     done = _load_completed(log_path)
     to_process = [p for p in all_images if os.path.basename(p) not in done]
     summary.skipped = len(all_images) - len(to_process)
-    logger.info("Found %d images: %d already done, %d to process (workers=%d)",
-                len(all_images), summary.skipped, len(to_process), workers)
+    logger.info(
+        "Found %d images: %d already done, %d to process (workers=%d, ocr=%s)",
+        len(all_images),
+        summary.skipped,
+        len(to_process),
+        workers,
+        engine.name,
+    )
     if not to_process:
         return summary
 
@@ -217,8 +244,16 @@ def run_batch(
     with ThreadPoolExecutor(max_workers=workers) as executor:
         futures = [
             executor.submit(
-                process_image, path, nlp_client, hc_instance, preprocess_params,
-                use_preprocessing, use_cache, settings.confidence_threshold, db_path,
+                process_image,
+                path,
+                nlp_client,
+                hc_instance,
+                preprocess_params,
+                use_preprocessing,
+                use_cache,
+                settings.confidence_threshold,
+                db_path,
+                engine,
             )
             for path in to_process
         ]
@@ -238,6 +273,11 @@ def run_batch(
     # Indexes are built after the bulk insert: faster writes, same query speed.
     build_indexes(db_path)
     summary.elapsed_sec = round(time.perf_counter() - batch_start, 2)
-    logger.info("Batch finished in %.2fs: %d ok, %d empty, %d failed",
-                summary.elapsed_sec, summary.success, summary.empty, summary.failed)
+    logger.info(
+        "Batch finished in %.2fs: %d ok, %d empty, %d failed",
+        summary.elapsed_sec,
+        summary.success,
+        summary.empty,
+        summary.failed,
+    )
     return summary

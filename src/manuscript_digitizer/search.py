@@ -3,6 +3,7 @@ Search over the extracted genealogical records.
 
 Every search returns ``(rows, elapsed_ms)`` so callers can report query latency.
 """
+
 from __future__ import annotations
 
 import time
@@ -62,7 +63,9 @@ def search_by_place(place: str, db_path: Optional[str] = None) -> SearchResult:
     return _run_query(sql, (f"%{place}%",), db_path)
 
 
-def search_by_date_range(year_from: int, year_to: int, db_path: Optional[str] = None) -> SearchResult:
+def search_by_date_range(
+    year_from: int, year_to: int, db_path: Optional[str] = None
+) -> SearchResult:
     sql = """
         SELECT p.individual_id, p.given_name, p.caste, p.place,
                r.ritual_date_gregorian, r.whose_ritual, r.family_id, d.file_name

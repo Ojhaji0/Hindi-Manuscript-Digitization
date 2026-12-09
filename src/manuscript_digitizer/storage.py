@@ -10,26 +10,35 @@ Schema:
 Indexes are built after bulk insert for maximum write speed,
 then queried through the search module.
 """
+
 from __future__ import annotations
 
 import logging
 import sqlite3
 import time
-from typing import List, Optional
+from contextlib import closing
+from typing import List, Optional, Sequence
 
 from .config import get_settings
+from .models import PersonRecord
 
 logger = logging.getLogger(__name__)
 
 INDEX_NAMES = [
-    "idx_persons_name", "idx_persons_caste", "idx_persons_place",
-    "idx_persons_family", "idx_persons_flagged",
-    "idx_rituals_date", "idx_rituals_family", "idx_locations_name",
+    "idx_persons_name",
+    "idx_persons_caste",
+    "idx_persons_place",
+    "idx_persons_family",
+    "idx_persons_flagged",
+    "idx_rituals_date",
+    "idx_rituals_family",
+    "idx_locations_name",
 ]
 
 
 def default_db_path() -> str:
     return str(get_settings().db_path)
+
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS documents (
@@ -99,26 +108,23 @@ def _connect(db_path: Optional[str] = None) -> sqlite3.Connection:
 
 
 def init_db(db_path: Optional[str] = None) -> None:
-    conn = _connect(db_path)
-    conn.executescript(_DDL)
-    conn.commit()
-    conn.close()
+    with closing(_connect(db_path)) as conn:
+        conn.executescript(_DDL)
+        conn.commit()
 
 
 def build_indexes(db_path: Optional[str] = None) -> None:
-    conn = _connect(db_path)
-    conn.executescript(_INDEXES)
-    conn.commit()
-    conn.close()
+    with closing(_connect(db_path)) as conn:
+        conn.executescript(_INDEXES)
+        conn.commit()
     logger.debug("Database indexes built")
 
 
 def drop_indexes(db_path: Optional[str] = None) -> None:
-    conn = _connect(db_path)
-    for name in INDEX_NAMES:
-        conn.execute(f"DROP INDEX IF EXISTS {name}")
-    conn.commit()
-    conn.close()
+    with closing(_connect(db_path)) as conn:
+        for name in INDEX_NAMES:
+            conn.execute(f"DROP INDEX IF EXISTS {name}")
+        conn.commit()
 
 
 def _upsert_location(conn: sqlite3.Connection, place: str) -> None:
@@ -132,76 +138,88 @@ def _upsert_location(conn: sqlite3.Connection, place: str) -> None:
 
 
 def write_records(
-    records: List[dict],
+    records: Sequence[PersonRecord],
     file_name: str,
     bahi_number: str = "",
     folio_number: str = "",
     db_path: Optional[str] = None,
 ) -> int:
     """
-    Insert extracted records for one image into the database.
-    Returns the document_id assigned to this file.
+    Store the records extracted from one image, replacing any earlier run.
+
+    Re-processing a file deletes its previous persons and rituals first, so the
+    database never holds duplicates. Everything happens in one transaction.
+    Returns the document id.
     """
     init_db(db_path)
+    if not bahi_number and records:
+        bahi_number = records[0].bahi_number
+
     conn = _connect(db_path)
-
-    # Upsert document row
-    conn.execute(
-        """INSERT INTO documents (file_name, bahi_number, folio_number, processed_at, record_count)
-           VALUES (?, ?, ?, ?, ?)
-           ON CONFLICT(file_name) DO UPDATE SET
-               processed_at = excluded.processed_at,
-               record_count = excluded.record_count""",
-        (file_name, bahi_number, folio_number, time.time(), len(records)),
-    )
-    doc_id = conn.execute(
-        "SELECT id FROM documents WHERE file_name = ?", (file_name,)
-    ).fetchone()["id"]
-
-    for rec in records:
-        place = rec.get("From Which Place", "")
-        _upsert_location(conn, place)
-
-        conn.execute(
-            """INSERT INTO persons
-               (document_id, individual_id, given_name, surname, gender,
-                relation, caste, subcaste, place, family_id,
-                confidence, flagged, additional_info)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (
-                doc_id,
-                rec.get("Individual ID", ""),
-                rec.get("Given Name", ""),
-                rec.get("Surname", ""),
-                rec.get("Gender", ""),
-                rec.get("Relation", ""),
-                rec.get("Caste", ""),
-                rec.get("Subcaste", ""),
-                place,
-                rec.get("Family Id", ""),
-                rec.get("confidence", 0.5),
-                int(rec.get("flagged", False)),
-                rec.get("Additional Information 1", ""),
-            ),
-        )
-        person_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
-
-        date_text = rec.get("Date of Ritual", "")
-        date_greg = rec.get("Date of Ritual (Gregorian)", "")
-        whose = rec.get("Whose Ritual 1", "")
-        if date_text or date_greg or whose:
+    try:
+        with conn:  # commits on success, rolls back on error
             conn.execute(
-                """INSERT INTO rituals
-                   (document_id, person_id, ritual_date_text,
-                    ritual_date_gregorian, whose_ritual, family_id)
-                   VALUES (?, ?, ?, ?, ?, ?)""",
-                (doc_id, person_id, date_text, date_greg, whose, rec.get("Family Id", "")),
+                """INSERT INTO documents
+                       (file_name, bahi_number, folio_number, processed_at, record_count)
+                   VALUES (?, ?, ?, ?, ?)
+                   ON CONFLICT(file_name) DO UPDATE SET
+                       bahi_number  = excluded.bahi_number,
+                       folio_number = excluded.folio_number,
+                       processed_at = excluded.processed_at,
+                       record_count = excluded.record_count""",
+                (file_name, bahi_number, folio_number, time.time(), len(records)),
             )
+            doc_id = conn.execute(
+                "SELECT id FROM documents WHERE file_name = ?", (file_name,)
+            ).fetchone()["id"]
 
-    conn.commit()
-    conn.close()
+            conn.execute("DELETE FROM rituals WHERE document_id = ?", (doc_id,))
+            conn.execute("DELETE FROM persons WHERE document_id = ?", (doc_id,))
+
+            for rec in records:
+                _upsert_location(conn, rec.place)
+                cursor = conn.execute(
+                    """INSERT INTO persons
+                       (document_id, individual_id, given_name, surname, gender,
+                        relation, caste, subcaste, place, family_id,
+                        confidence, flagged, additional_info)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (
+                        doc_id,
+                        rec.individual_id,
+                        rec.given_name,
+                        rec.surname,
+                        rec.gender,
+                        rec.relation,
+                        rec.caste,
+                        rec.subcaste,
+                        rec.place,
+                        rec.family_id,
+                        rec.confidence,
+                        int(rec.flagged),
+                        rec.additional_info,
+                    ),
+                )
+                if rec.has_ritual:
+                    conn.execute(
+                        """INSERT INTO rituals
+                           (document_id, person_id, ritual_date_text,
+                            ritual_date_gregorian, whose_ritual, family_id)
+                           VALUES (?, ?, ?, ?, ?, ?)""",
+                        (
+                            doc_id,
+                            cursor.lastrowid,
+                            rec.ritual_date_text,
+                            rec.ritual_date_gregorian,
+                            rec.whose_ritual,
+                            rec.family_id,
+                        ),
+                    )
+    finally:
+        conn.close()
+
     logger.debug("Stored %d records for %s (document_id=%s)", len(records), file_name, doc_id)
-    return doc_id
+    return int(doc_id)
 
 
 def query(
@@ -209,7 +227,6 @@ def query(
     params: tuple = (),
     db_path: Optional[str] = None,
 ) -> List[dict]:
-    conn = _connect(db_path)
-    rows = conn.execute(sql, params).fetchall()
-    conn.close()
+    with closing(_connect(db_path)) as conn:
+        rows = conn.execute(sql, params).fetchall()
     return [dict(r) for r in rows]

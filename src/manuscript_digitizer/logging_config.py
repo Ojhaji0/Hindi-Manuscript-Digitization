@@ -1,4 +1,5 @@
 """Central logging setup: readable console logs by default, JSON lines on request."""
+
 import json
 import logging
 import sys

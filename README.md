@@ -10,8 +10,22 @@ An end-to-end OCR and NLP pipeline for digitizing handwritten Hindi manuscripts 
 Hindi-Manuscript-Digitization/
 ├── src/manuscript_digitizer/
 │   ├── preprocessing.py   # 5-step OpenCV image preprocessing
-│   ├── ocr.py             # Google Vision OCR + hash-based response cache
-│   ├── nlp.py             # 5-stage NLP pipeline (NER + relation extraction)
+│   ├── ocr/               # Pluggable OCR engines + result cache
+│   │   ├── base.py        #   OCRBackend interface
+│   │   ├── google_vision.py  # Google Cloud Vision, with retries
+│   │   ├── tesseract.py   #   Tesseract 5, offline
+│   │   ├── cache.py       #   SQLite cache keyed by image + engine + preprocessing
+│   │   └── service.py     #   detect_text(), engine selection
+│   ├── nlp/               # 5-stage NLP pipeline
+│   │   ├── patterns.py    #   60+ regex patterns and lexicons
+│   │   ├── text.py        #   cleaning, segmentation, name helpers
+│   │   ├── entities.py    #   optional Google NLP named entities
+│   │   ├── relations.py   #   people and family relations per line
+│   │   ├── dates.py       #   Gregorian and Vikram Samvat dates
+│   │   ├── validation.py  #   review flags
+│   │   └── pipeline.py    #   run_nlp_pipeline()
+│   ├── models.py          # PersonRecord dataclass
+│   ├── exceptions.py      # ManuscriptError hierarchy
 │   ├── storage.py         # SQLite schema, writes, indexes
 │   ├── batch.py           # Folder-level parallel processing with resume
 │   ├── search.py          # Query functions + Excel/CSV export
@@ -41,7 +55,9 @@ Python 3.10 or newer is recommended (3.8 still runs, but Google's client librari
 ```bash
 python -m venv .venv
 # Windows: .venv\Scripts\activate    Linux / Mac: source .venv/bin/activate
-pip install -e ".[dev]"
+pip install -e .                    # core (Google Vision)
+pip install -e ".[tesseract]"       # + offline Tesseract engine
+pip install -e ".[dev,tesseract]"   # + lint, type-check and test tools
 ```
 
 This installs the package and the `manuscript` command. `python -m manuscript_digitizer` works too.
@@ -60,6 +76,19 @@ You need two APIs enabled in Google Cloud Console:
 - **Cloud Vision API** — for OCR
 - **Cloud Natural Language API** — for entity recognition (optional; regex stages run without it)
 
+### 3. Choose an OCR engine
+
+| Engine | `--backend` | Needs | Notes |
+|---|---|---|---|
+| Google Cloud Vision | `google` (default) | service-account key | Best on handwriting; transient API errors are retried with backoff |
+| Tesseract 5 | `tesseract` | Tesseract binary + `hin.traineddata` | Free and offline; weaker on handwriting |
+
+Pick one per command (`manuscript process images/ --backend tesseract`) or set
+`MANUSCRIPT_OCR_BACKEND`. For Tesseract, download
+[`hin.traineddata`](https://github.com/tesseract-ocr/tessdata_best) into Tesseract's `tessdata`
+folder. On Windows the default install location is found automatically; elsewhere set
+`MANUSCRIPT_TESSERACT_CMD` if `tesseract` is not on `PATH`.
+
 ---
 
 ## Pipeline Architecture
@@ -72,29 +101,29 @@ Image File
   Grayscale → Denoise → Adaptive Binarize → Deskew → Border Crop
     │
     ▼
-[Stage 2] ocr.py
-  Google Cloud Vision (Document Text Detection, Hindi language hint)
-  + MD5 hash cache (skips API call on repeat images)
+[Stage 2] ocr/
+  OCRBackend: Google Cloud Vision (Hindi hint, retries) or Tesseract (offline)
+  + cache keyed by image hash, engine and preprocessing settings
     │
     ▼
-[Stage 3] nlp.py — clean_text()
+[Stage 3] nlp/text.py — clean_text()
   Whitespace normalization, Devanagari digit conversion
     │
     ▼
-[Stage 4] nlp.py — segment_paragraphs()
+[Stage 4] nlp/text.py — segment_paragraphs()
   Split by newline markers into paragraph blocks
     │
     ▼
-[Stage 5] nlp.py — extract_entities()
+[Stage 5] nlp/entities.py — extract_entities()
   Google Natural Language API: identifies PERSON and LOCATION entities
     │
     ▼
-[Stage 6] nlp.py — extract_relations()
+[Stage 6] nlp/relations.py — extract_from_paragraph()
   60+ regex patterns: primary person markers, family relationships,
   ritual details, caste/subcaste, dates (Gregorian + Hindu calendar)
     │
     ▼
-[Stage 7] nlp.py — validate_records()
+[Stage 7] nlp/validation.py — validate_records()
   Confidence scoring (0.0–1.0), low-confidence records flagged
     │
     ▼
@@ -122,17 +151,22 @@ Runs preprocessing → OCR → NLP → database for every image. Images already 
 the processing log are skipped, so an interrupted run can simply be restarted. If tuned
 preprocessing parameters were saved (see below) they are used automatically.
 
-Options: `--workers N`, `--no-cache`, `--no-preprocess`, `--params params.json`.
+Options: `--backend google|tesseract`, `--workers N`, `--no-cache`, `--no-preprocess`,
+`--params params.json`. Re-processing an image replaces its earlier records, so the database
+never holds duplicates.
 
 ### Use it from Python
 
 ```python
 from manuscript_digitizer import detect_text, run_nlp_pipeline, write_records
 
-ocr_text = detect_text("path/to/image.jpg")
-records  = run_nlp_pipeline(ocr_text, file_name="image.jpg")
+ocr_text = detect_text("path/to/image.jpg", backend="tesseract")
+records = run_nlp_pipeline(ocr_text, file_name="image.jpg")  # list[PersonRecord]
 write_records(records, file_name="image.jpg")
 ```
+
+Adding an OCR engine means subclassing `manuscript_digitizer.ocr.OCRBackend` (implement
+`recognize(image_bytes) -> str`) and registering it in `ocr/service.py`.
 
 ### Search the database
 
@@ -300,7 +334,26 @@ Each person record contains:
 
 ## Performance Notes
 
-- **Caching:** `data/ocr_cache.db` stores Vision API responses keyed by image MD5 hash. Re-processing the same images skips API calls entirely, significantly reducing latency on re-runs.
+- **Caching:** `data/ocr_cache.db` stores OCR results keyed by image MD5 hash, OCR engine and preprocessing settings. Re-processing the same images skips OCR entirely, while changing the engine or the preprocessing parameters correctly triggers a fresh call.
 - **Parallel OCR:** `manuscript process` uses `ThreadPoolExecutor` (default 4 workers) since Vision API calls are network I/O-bound. Increase `--workers` for faster batch processing on large datasets.
 - **Resume capability:** `data/processing_log.csv` tracks processed files. Re-running `manuscript process` skips already-successful images automatically.
 - **Indexes:** Database indexes are built after bulk insert (faster writes), then queries run against indexed columns for fast retrieval.
+
+---
+
+## Development
+
+```bash
+pip install -e ".[dev,tesseract]"
+pre-commit install           # run the checks below on every commit
+pre-commit run --all-files   # or run them now
+```
+
+| Tool | Purpose | Run alone |
+|---|---|---|
+| ruff | lint + import sorting + formatting | `ruff check src` / `ruff format src` |
+| mypy | static type checking | `mypy` |
+| pytest | tests | `pytest` |
+
+Configuration for all three lives in `pyproject.toml`. Errors raised by the package derive from
+`manuscript_digitizer.exceptions.ManuscriptError`; the CLI prints them as one-line messages.

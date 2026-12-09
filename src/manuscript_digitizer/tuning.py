@@ -13,6 +13,7 @@ Tunable parameters:
   deskew_tolerance : Max skew angle to auto-correct {0.5, 1.0, 2.0}
   use_otsu         : Global Otsu vs adaptive thresholding {True, False}
 """
+
 from __future__ import annotations
 
 import json
@@ -21,12 +22,13 @@ import os
 import random
 from itertools import product
 from pathlib import Path
-from typing import Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from .config import get_settings
 from .evaluation import load_ground_truth
+from .exceptions import DataError
 from .metrics import character_error_rate
-from .ocr import call_vision_api, encode_for_ocr
+from .ocr import BackendArg, OCRBackend, encode_for_ocr, get_backend
 
 logger = logging.getLogger(__name__)
 
@@ -53,11 +55,11 @@ def _load_samples(ground_truth_dir: str, image_folder: str) -> List[dict]:
     return samples
 
 
-def _score(params: dict, samples: List[dict]) -> float:
+def _score(params: dict, samples: List[dict], engine: OCRBackend) -> float:
     total = 0.0
     for sample in samples:
         try:
-            text = call_vision_api(encode_for_ocr(sample["image_path"], True, params))
+            text = engine.recognize(encode_for_ocr(sample["image_path"], True, params))
             total += character_error_rate(sample["ref_text"], text)
         except Exception as exc:  # noqa: BLE001 - a failed call counts as the worst score
             logger.warning("OCR failed for %s: %s", sample["image_path"], exc)
@@ -70,6 +72,7 @@ def tune(
     image_folder: str,
     max_combinations: int = 50,
     seed: int = 0,
+    backend: BackendArg = None,
     on_trial: Optional[Callable[[int, int, dict, float], None]] = None,
 ) -> dict:
     """
@@ -78,22 +81,28 @@ def tune(
     Returns ``{"best_params", "best_cer", "trials", "total_combinations", "samples"}``
     where ``trials`` is sorted best-first.
     """
+    engine = get_backend(backend)
+    engine.check_available()
     samples = _load_samples(ground_truth_dir, image_folder)
     if not samples:
-        raise ValueError("No ground-truth samples with both ocr_text and an image were found.")
+        raise DataError("No ground-truth samples with both ocr_text and an image were found.")
 
     keys = list(PARAM_GRID)
     combinations = list(product(*PARAM_GRID.values()))
     total_combinations = len(combinations)
     if total_combinations > max_combinations:
         combinations = random.Random(seed).sample(combinations, max_combinations)
-    logger.info("Testing %d of %d combinations on %d samples",
-                len(combinations), total_combinations, len(samples))
+    logger.info(
+        "Testing %d of %d combinations on %d samples",
+        len(combinations),
+        total_combinations,
+        len(samples),
+    )
 
-    trials = []
+    trials: List[Dict[str, Any]] = []
     for i, combo in enumerate(combinations, 1):
         params = dict(zip(keys, combo))
-        cer = round(_score(params, samples), 6)
+        cer = round(_score(params, samples, engine), 6)
         trials.append({"params": params, "avg_cer": cer})
         if on_trial:
             on_trial(i, len(combinations), params, cer)

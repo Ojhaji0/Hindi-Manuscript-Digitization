@@ -13,6 +13,7 @@ Augmentation techniques:
   4. Gaussian noise  — scanner sensor noise
   5. Blur            — simulate out-of-focus scans
 """
+
 from __future__ import annotations
 
 import logging
@@ -23,34 +24,162 @@ import cv2
 import numpy as np
 
 from .batch import list_images
+from .exceptions import ImageLoadError
 
 logger = logging.getLogger(__name__)
 
 AUG_CONFIGS = [
-    {"name": "rot_2",    "rotation": 2,   "brightness": 0,  "contrast": 1.0, "noise_sigma": 0,  "blur_k": 0},
-    {"name": "rot_neg2", "rotation": -2,  "brightness": 0,  "contrast": 1.0, "noise_sigma": 0,  "blur_k": 0},
-    {"name": "rot_5",    "rotation": 5,   "brightness": 0,  "contrast": 1.0, "noise_sigma": 0,  "blur_k": 0},
-    {"name": "rot_neg5", "rotation": -5,  "brightness": 0,  "contrast": 1.0, "noise_sigma": 0,  "blur_k": 0},
-    {"name": "rot_10",   "rotation": 10,  "brightness": 0,  "contrast": 1.0, "noise_sigma": 0,  "blur_k": 0},
-    {"name": "bright_p20", "rotation": 0, "brightness": 50, "contrast": 1.0, "noise_sigma": 0,  "blur_k": 0},
-    {"name": "bright_n20", "rotation": 0, "brightness": -50,"contrast": 1.0, "noise_sigma": 0,  "blur_k": 0},
-    {"name": "bright_p40", "rotation": 0, "brightness": 80, "contrast": 1.0, "noise_sigma": 0,  "blur_k": 0},
-    {"name": "bright_n40", "rotation": 0, "brightness": -80,"contrast": 1.0, "noise_sigma": 0,  "blur_k": 0},
-    {"name": "contrast_low",  "rotation": 0, "brightness": 0, "contrast": 0.7, "noise_sigma": 0, "blur_k": 0},
-    {"name": "contrast_high", "rotation": 0, "brightness": 0, "contrast": 1.5, "noise_sigma": 0, "blur_k": 0},
-    {"name": "noise_5",  "rotation": 0, "brightness": 0, "contrast": 1.0, "noise_sigma": 5,  "blur_k": 0},
-    {"name": "noise_15", "rotation": 0, "brightness": 0, "contrast": 1.0, "noise_sigma": 15, "blur_k": 0},
-    {"name": "noise_25", "rotation": 0, "brightness": 0, "contrast": 1.0, "noise_sigma": 25, "blur_k": 0},
-    {"name": "blur_3",   "rotation": 0, "brightness": 0, "contrast": 1.0, "noise_sigma": 0,  "blur_k": 3},
-    {"name": "blur_5",   "rotation": 0, "brightness": 0, "contrast": 1.0, "noise_sigma": 0,  "blur_k": 5},
-    {"name": "combined_mild", "rotation": 2, "brightness": 20, "contrast": 0.9, "noise_sigma": 5, "blur_k": 3},
-    {"name": "combined_hard", "rotation": -4, "brightness": -30, "contrast": 0.75, "noise_sigma": 15, "blur_k": 5},
+    {
+        "name": "rot_2",
+        "rotation": 2,
+        "brightness": 0,
+        "contrast": 1.0,
+        "noise_sigma": 0,
+        "blur_k": 0,
+    },
+    {
+        "name": "rot_neg2",
+        "rotation": -2,
+        "brightness": 0,
+        "contrast": 1.0,
+        "noise_sigma": 0,
+        "blur_k": 0,
+    },
+    {
+        "name": "rot_5",
+        "rotation": 5,
+        "brightness": 0,
+        "contrast": 1.0,
+        "noise_sigma": 0,
+        "blur_k": 0,
+    },
+    {
+        "name": "rot_neg5",
+        "rotation": -5,
+        "brightness": 0,
+        "contrast": 1.0,
+        "noise_sigma": 0,
+        "blur_k": 0,
+    },
+    {
+        "name": "rot_10",
+        "rotation": 10,
+        "brightness": 0,
+        "contrast": 1.0,
+        "noise_sigma": 0,
+        "blur_k": 0,
+    },
+    {
+        "name": "bright_p20",
+        "rotation": 0,
+        "brightness": 50,
+        "contrast": 1.0,
+        "noise_sigma": 0,
+        "blur_k": 0,
+    },
+    {
+        "name": "bright_n20",
+        "rotation": 0,
+        "brightness": -50,
+        "contrast": 1.0,
+        "noise_sigma": 0,
+        "blur_k": 0,
+    },
+    {
+        "name": "bright_p40",
+        "rotation": 0,
+        "brightness": 80,
+        "contrast": 1.0,
+        "noise_sigma": 0,
+        "blur_k": 0,
+    },
+    {
+        "name": "bright_n40",
+        "rotation": 0,
+        "brightness": -80,
+        "contrast": 1.0,
+        "noise_sigma": 0,
+        "blur_k": 0,
+    },
+    {
+        "name": "contrast_low",
+        "rotation": 0,
+        "brightness": 0,
+        "contrast": 0.7,
+        "noise_sigma": 0,
+        "blur_k": 0,
+    },
+    {
+        "name": "contrast_high",
+        "rotation": 0,
+        "brightness": 0,
+        "contrast": 1.5,
+        "noise_sigma": 0,
+        "blur_k": 0,
+    },
+    {
+        "name": "noise_5",
+        "rotation": 0,
+        "brightness": 0,
+        "contrast": 1.0,
+        "noise_sigma": 5,
+        "blur_k": 0,
+    },
+    {
+        "name": "noise_15",
+        "rotation": 0,
+        "brightness": 0,
+        "contrast": 1.0,
+        "noise_sigma": 15,
+        "blur_k": 0,
+    },
+    {
+        "name": "noise_25",
+        "rotation": 0,
+        "brightness": 0,
+        "contrast": 1.0,
+        "noise_sigma": 25,
+        "blur_k": 0,
+    },
+    {
+        "name": "blur_3",
+        "rotation": 0,
+        "brightness": 0,
+        "contrast": 1.0,
+        "noise_sigma": 0,
+        "blur_k": 3,
+    },
+    {
+        "name": "blur_5",
+        "rotation": 0,
+        "brightness": 0,
+        "contrast": 1.0,
+        "noise_sigma": 0,
+        "blur_k": 5,
+    },
+    {
+        "name": "combined_mild",
+        "rotation": 2,
+        "brightness": 20,
+        "contrast": 0.9,
+        "noise_sigma": 5,
+        "blur_k": 3,
+    },
+    {
+        "name": "combined_hard",
+        "rotation": -4,
+        "brightness": -30,
+        "contrast": 0.75,
+        "noise_sigma": 15,
+        "blur_k": 5,
+    },
 ]
 
 
 # ---------------------------------------------------------------------------
 # Augmentation transforms
 # ---------------------------------------------------------------------------
+
 
 def _rotate(img: np.ndarray, angle: float) -> np.ndarray:
     if angle == 0:
@@ -83,7 +212,9 @@ def _blur(img: np.ndarray, kernel_size: int) -> np.ndarray:
     return cv2.GaussianBlur(img, (k, k), 0)
 
 
-def augment_image(img: np.ndarray, config: dict, rng: Optional[np.random.Generator] = None) -> np.ndarray:
+def augment_image(
+    img: np.ndarray, config: dict, rng: Optional[np.random.Generator] = None
+) -> np.ndarray:
     """Apply one augmentation config to an image."""
     rng = rng or np.random.default_rng()
     result = _rotate(img, config.get("rotation", 0))
@@ -98,6 +229,7 @@ def augment_image(img: np.ndarray, config: dict, rng: Optional[np.random.Generat
 # ---------------------------------------------------------------------------
 # Batch augmentation
 # ---------------------------------------------------------------------------
+
 
 def augment_folder(
     input_folder: str,
@@ -143,7 +275,7 @@ def augment_single(
     os.makedirs(output_folder, exist_ok=True)
     img = cv2.imread(image_path)
     if img is None:
-        raise FileNotFoundError(f"Cannot load image: {image_path}")
+        raise ImageLoadError(f"Cannot load image: {image_path}")
 
     base = os.path.splitext(os.path.basename(image_path))[0]
     ext = os.path.splitext(image_path)[1]
