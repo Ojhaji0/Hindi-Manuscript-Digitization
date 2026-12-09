@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Family trees. `family_tree.py` rebuilds each page's families from the stored
+  relations: parent, spouse and brother links, the links the ledger implies
+  (a grandfather is the named father's father; brothers share parents) and
+  generation numbers. Shown in a new **Family tree** tab of the web app and
+  under each extraction, served at `/families/{family_id}/tree` and
+  `/documents/{id}/tree`, and printed by `manuscript tree` as text, JSON or
+  Graphviz DOT.
+
 ## [1.1.0] - 2026-12-09
 
 ### Added

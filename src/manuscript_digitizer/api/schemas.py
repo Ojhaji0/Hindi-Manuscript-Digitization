@@ -97,6 +97,30 @@ class DocumentDetail(DocumentSummary):
     persons: List[Person]
 
 
+class TreePerson(BaseModel):
+    id: str = Field(description="Node id within this tree, such as p0.")
+    name: str
+    gender: str = ""
+    generation: int = Field(description="0 for the eldest generation shown.")
+    person_ids: List[int] = Field(description="Stored person records with this name.")
+
+
+class TreeLink(BaseModel):
+    source: str = Field(description="The parent, or the elder of two relatives.")
+    target: str
+    kind: str = Field(description="parent, spouse, sibling or relative.")
+    label: str = Field("", description="The relation word of a relative link, such as दादा.")
+
+
+class FamilyTree(BaseModel):
+    """A family tree built from the relations recorded on a page."""
+
+    people: List[TreePerson]
+    links: List[TreeLink]
+    generations: int
+    dot: str = Field(description="The same tree as Graphviz DOT.")
+
+
 class ExtractedRecord(BaseModel):
     """A record straight out of the NLP pipeline (not stored yet)."""
 

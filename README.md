@@ -12,6 +12,8 @@ An end-to-end OCR and NLP pipeline for digitizing handwritten Hindi manuscripts 
 
 The records can be searched from the command line, a REST API (FastAPI) or a web app (Streamlit),
 with spelling-tolerant name search that matches "रामकुमार" to "राम कुमार" and "शन्कर" to "शंकर".
+Each page's entries are rebuilt into a family tree: the ledger writes "हरि सिंह बेटा मोहन सिंह
+पोता गोपाल सिंह", and the tree shows गोपाल सिंह → मोहन सिंह → हरि सिंह.
 One Docker image runs the API, the web app and the CLI, with Tesseract's Hindi model built in;
 `docker compose up` adds PostgreSQL.
 
@@ -68,6 +70,7 @@ Hindi-Manuscript-Digitization/
 │   ├── storage.py         # Engines, sessions, transactional writes, indexes
 │   ├── batch.py           # Folder-level parallel processing with resume
 │   ├── search.py          # Filtered, paginated and fuzzy search + Excel/CSV export
+│   ├── family_tree.py     # Family trees from the stored relations (DOT, JSON, text)
 │   ├── fuzzy.py           # Devanagari spelling-tolerant name matching (RapidFuzz)
 │   ├── api/               # FastAPI service: search and extraction endpoints
 │   ├── ui/app.py          # Streamlit web app
@@ -271,6 +274,28 @@ manuscript search --name "राम" --export results.xlsx   # or .csv
 manuscript stats
 ```
 
+### Family trees
+
+```bash
+manuscript tree --document 1                      # every family on a page
+manuscript tree --family D1-F003 --format json   # or --format dot for Graphviz
+```
+
+```
+गोपाल सिंह
+└── मोहन सिंह
+    └── हरि सिंह ⚭ सीता देवी
+राम कुमार  (भाई: श्याम लाल, विजय)
+```
+
+The NLP writes each person's tie as text, such as "पिता (हरि सिंह का/की)".
+[`family_tree.py`](src/manuscript_digitizer/family_tree.py) reads those ties back into parent,
+spouse and brother links and adds the links the ledger implies but never writes. A grandfather
+whose grandson's father is named becomes that father's father. Brothers share any parent named
+for one of them. People are matched by name within a page, so a man named as a son in one entry
+and as a husband in the next is drawn once. Ties the tree cannot place, such as a maternal uncle,
+are drawn as labelled dotted lines.
+
 `--name` is an exact substring match. `--fuzzy` compares a normalized form of the name that
 ignores spacing, nukta, long/short vowel signs, half nasals (न्/ं) and the ब/व, श/ष/स and ण/न
 swaps common in Bahi spelling and OCR output, then ranks by edit-distance similarity (0–100).
@@ -290,6 +315,7 @@ manuscript serve --host 0.0.0.0 --port 8080
 | GET | `/persons/fuzzy?name=` | Spelling-tolerant name search with scores |
 | GET | `/persons/{id}`, `/families/{family_id}` | One person, or a whole family |
 | GET | `/documents`, `/documents/{id}` | Processed pages and the persons found on each |
+| GET | `/families/{family_id}/tree`, `/documents/{id}/tree` | Family tree as people, links and Graphviz DOT |
 | POST | `/extract/text` | Run the NLP stage on text; nothing is stored |
 | POST | `/extract/image?store=true` | Upload a page: OCR + NLP, optionally saved |
 
@@ -310,8 +336,9 @@ manuscript demo                   # optional: load three synthetic sample pages
 manuscript ui                     # http://localhost:8501
 ```
 
-Three tabs: **Extract** (paste text or upload a page, review the records, save them),
-**Search** (fuzzy name plus caste, place, relation, year and review filters, CSV download) and
+Four tabs: **Extract** (paste text or upload a page, review the records and their family tree,
+save them), **Search** (fuzzy name plus caste, place, relation, year and review filters, CSV
+download), **Family tree** (draw a stored page or one family, download it as DOT) and
 **Database** (counts and processed documents). Text extraction works without any OCR engine.
 
 ### Augment images for robustness testing
