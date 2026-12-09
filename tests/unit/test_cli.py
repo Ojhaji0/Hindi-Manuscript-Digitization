@@ -155,6 +155,42 @@ class TestSearch:
         assert "persons" in result.output
 
 
+class TestTree:
+    @pytest.fixture
+    def demo_db(self, run):
+        assert run("demo").exit_code == 0
+
+    def test_text(self, run, demo_db):
+        result = run("tree", "--document", 1)
+        assert result.exit_code == 0, result.output
+        assert "└── मोहन सिंह" in result.output
+        assert "हरि सिंह ⚭ सीता देवी" in result.output
+
+    def test_one_family_as_json(self, run, demo_db):
+        result = run("tree", "--family", "D1-F007", "--format", "json")
+        assert result.exit_code == 0, result.output
+        data = json.loads(result.output)
+        assert {p["name"] for p in data["people"]} == {"राम कुमार", "श्याम लाल", "विजय"}
+
+    def test_dot(self, run, demo_db):
+        result = run("tree", "--document", 1, "--family", "D1-F004", "--format", "dot")
+        assert result.exit_code == 0, result.output
+        assert result.output.startswith("digraph family")
+
+    @pytest.mark.parametrize(
+        "args, message",
+        [
+            ((), "Give --document"),
+            (("--document", 1, "--format", "svg"), "--format must be"),
+            (("--document", 99), "No records found"),
+        ],
+    )
+    def test_errors(self, run, demo_db, args, message):
+        result = run("tree", *args)
+        assert result.exit_code == 1
+        assert message in result.output
+
+
 def test_augment(run, image_dir, tmp_path):
     result = run("augment", image_dir, tmp_path / "aug", "-n", 2)
     assert result.exit_code == 0

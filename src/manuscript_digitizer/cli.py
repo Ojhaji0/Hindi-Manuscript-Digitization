@@ -264,6 +264,34 @@ def search(
 
 
 @app.command()
+def tree(
+    document: Optional[int] = typer.Option(None, "--document", help="Stored page (document id)."),
+    family: Optional[str] = typer.Option(None, "--family", help="Family id, e.g. D12-F003."),
+    fmt: str = typer.Option("text", "--format", help="text, dot (Graphviz) or json."),
+) -> None:
+    """Show the family tree of a stored page or family."""
+    from . import family_tree
+
+    db = _require_db()
+    if fmt not in ("text", "dot", "json"):
+        _fail("--format must be text, dot or json.")
+    if document is None and not family:
+        _fail("Give --document, --family or both.")
+    if document is not None:
+        result = family_tree.tree_for_document(document, family_id=family, db_path=db)
+    else:
+        result = family_tree.tree_for_family(str(family), db_path=db)
+    if result is None:
+        _fail("No records found.")
+    if fmt == "json":
+        typer.echo(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+    elif fmt == "dot":
+        typer.echo(result.to_dot())
+    else:
+        typer.echo(result.to_text())
+
+
+@app.command()
 def stats() -> None:
     """Show database summary statistics."""
     from .search import get_stats

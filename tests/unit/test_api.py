@@ -95,6 +95,7 @@ class TestMeta:
     def test_openapi_lists_every_route(self, client):
         paths = set(client.get("/openapi.json").json()["paths"])
         assert {"/persons", "/persons/fuzzy", "/extract/text", "/extract/image"} <= paths
+        assert {"/families/{family_id}/tree", "/documents/{document_id}/tree"} <= paths
 
 
 class TestPersons:
@@ -130,6 +131,18 @@ class TestPersons:
         assert [r["given_name"] for r in rows] == ["राम", "श्याम"]
         assert filled.get("/families/F999").status_code == 404
 
+    def test_family_tree(self, filled):
+        tree = filled.get("/families/D1-F001/tree").json()
+        names = {p["id"]: p["name"] for p in tree["people"]}
+        # "पिता (राम का)" names राम by his given name; the tree joins it to राम सिंह.
+        assert sorted(names.values()) == ["राम सिंह", "श्याम"]
+        assert [(names[x["source"]], names[x["target"]], x["kind"]) for x in tree["links"]] == [
+            ("श्याम", "राम सिंह", "parent")
+        ]
+        assert tree["generations"] == 2
+        assert tree["dot"].startswith("digraph family")
+        assert filled.get("/families/F999/tree").status_code == 404
+
 
 class TestDocuments:
     def test_list_and_detail(self, filled):
@@ -141,6 +154,14 @@ class TestDocuments:
         assert detail["folio_number"] == "पन्ना 3"
         assert len(detail["persons"]) == 3
         assert filled.get("/documents/999").status_code == 404
+
+    def test_document_tree(self, filled):
+        doc_id = filled.get("/documents").json()["items"][0]["id"]
+        tree = filled.get(f"/documents/{doc_id}/tree").json()
+        assert len(tree["people"]) == 3  # राम सिंह, श्याम and सीता from family F002
+        one = filled.get(f"/documents/{doc_id}/tree", params={"family_id": f"D{doc_id}-F002"})
+        assert [p["name"] for p in one.json()["people"]] == ["सीता"]
+        assert filled.get("/documents/999/tree").status_code == 404
 
 
 class TestExtractText:

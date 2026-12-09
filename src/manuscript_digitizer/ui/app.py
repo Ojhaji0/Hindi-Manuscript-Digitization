@@ -1,5 +1,6 @@
 """
-Streamlit front end: extract records from a page, search the database, see its stats.
+Streamlit front end: extract records from a page, search the database, draw a
+page's family tree and see the database's stats.
 
 Run with ``manuscript ui`` (or ``streamlit run src/manuscript_digitizer/ui/app.py``).
 It calls the package directly, so it needs no running API server.
@@ -16,7 +17,7 @@ from typing import List, Optional
 import pandas as pd
 import streamlit as st
 
-from manuscript_digitizer import __version__, search, storage
+from manuscript_digitizer import __version__, family_tree, search, storage
 from manuscript_digitizer.batch import extract_from_image
 from manuscript_digitizer.config import SUPPORTED_IMAGE_EXTENSIONS, get_settings
 from manuscript_digitizer.demo import SAMPLE_TEXT
@@ -60,6 +61,35 @@ def _show_records(records: List[PersonRecord]) -> None:
     st.dataframe(
         _table([asdict(r) for r in records], RECORD_COLUMNS),
         hide_index=True,
+    )
+
+
+TREE_LEGEND = (
+    "Arrows run from parent to child. A thick brown line joins a married couple, a dashed "
+    "line joins brothers whose parents the page does not name, and a dotted line shows any "
+    "other tie, such as a grandfather whose son is not named. Blue boxes are men, pink "
+    "boxes women."
+)
+
+
+def _show_tree(tree: family_tree.FamilyTree, key: str, details: bool = True) -> None:
+    """Draw ``tree``; ``details`` adds the text form and a download (not inside an expander)."""
+    st.caption(
+        f"{len(tree.people)} people across {tree.generations} generation(s), "
+        f"{len(tree.links)} tie(s)"
+    )
+    st.graphviz_chart(tree.to_dot())
+    st.caption(TREE_LEGEND)
+    if not details:
+        return
+    with st.expander("As text"):
+        st.code(tree.to_text(), language=None)
+    st.download_button(
+        "Download as Graphviz DOT",
+        tree.to_dot().encode("utf-8"),
+        file_name=f"family-tree-{key}.dot",
+        mime="text/vnd.graphviz",
+        key=f"dot-{key}",
     )
 
 
@@ -139,6 +169,10 @@ def last_extraction() -> None:
         return
     file_name, records = last
     _show_records(records)
+    tree = family_tree.build_tree(records)
+    if tree.links:
+        with st.expander("Family tree of this page"):
+            _show_tree(tree, "extracted", details=False)
     if records and st.button(f"Save {len(records)} record(s) to the database"):
         doc_id = storage.write_records(records, file_name=file_name)
         st.session_state.pop("last_extraction")
@@ -193,6 +227,36 @@ def search_tab() -> None:
     )
 
 
+def family_tree_tab() -> None:
+    st.subheader("Family tree")
+    documents, _ = search.list_documents(limit=500)
+    if not documents:
+        st.info("The database is empty. Extract a page and save it to see its family tree.")
+        return
+    names = {d["id"]: f"{d['file_name']} (document {d['id']})" for d in documents}
+    cols = st.columns(2)
+    document_id = cols[0].selectbox("Page", list(names), format_func=names.get)
+    if document_id is None:
+        return
+    doc = search.get_document(document_id)
+    persons = doc["persons"] if doc else []
+    families = sorted({p["family_id"] for p in persons if p["family_id"]})
+    everyone = "All families on this page"
+    family = cols[1].selectbox(
+        "Family",
+        [everyone, *families],
+        help="One page often records several entries of the same family. "
+        "Showing them together joins a person named in more than one entry.",
+    )
+    if family != everyone:
+        persons = [p for p in persons if p["family_id"] == family]
+    tree = family_tree.build_tree(persons)
+    if not tree.people:
+        st.info("No people with names on this page.")
+        return
+    _show_tree(tree, f"{document_id}-{family if family != everyone else 'all'}")
+
+
 def database_tab() -> None:
     st.subheader("Database")
     stats = search.get_stats()
@@ -233,12 +297,14 @@ def main() -> None:
         else:
             st.caption(f"✅ {backend} OCR ready")
 
-    extract, find, database = st.tabs(["Extract", "Search", "Database"])
+    extract, find, trees, database = st.tabs(["Extract", "Search", "Family tree", "Database"])
     with extract:
         extract_tab(backend, preprocess)
         last_extraction()
     with find:
         search_tab()
+    with trees:
+        family_tree_tab()
     with database:
         database_tab()
 

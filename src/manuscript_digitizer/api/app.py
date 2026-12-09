@@ -23,7 +23,7 @@ from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
 from sqlalchemy import text
 
-from .. import __version__, search, storage
+from .. import __version__, family_tree, search, storage
 from ..batch import extract_from_image, make_nlp_client
 from ..config import SUPPORTED_IMAGE_EXTENSIONS, get_settings
 from ..exceptions import ConfigurationError, DataError, ImageLoadError, ManuscriptError, OCRError
@@ -37,6 +37,7 @@ from .schemas import (
     ExtractedRecord,
     ExtractionResult,
     ExtractTextRequest,
+    FamilyTree,
     Health,
     Page,
     Person,
@@ -215,6 +216,19 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=404, detail=f"Family {family_id} not found")
         return rows
 
+    @app.get(
+        "/families/{family_id}/tree",
+        response_model=FamilyTree,
+        responses={404: {"model": ErrorResponse}},
+        tags=["persons"],
+    )
+    def get_family_tree(family_id: str) -> Any:
+        """One family as a tree: who is whose parent, spouse or brother."""
+        tree = family_tree.tree_for_family(family_id)
+        if tree is None:
+            raise HTTPException(status_code=404, detail=f"Family {family_id} not found")
+        return {**tree.to_dict(), "dot": tree.to_dot()}
+
     # ------------------------------------------------------------- documents
 
     @app.get("/documents", response_model=Page[DocumentSummary], tags=["documents"])
@@ -233,6 +247,22 @@ def create_app() -> FastAPI:
         if doc is None:
             raise HTTPException(status_code=404, detail=f"Document {document_id} not found")
         return doc
+
+    @app.get(
+        "/documents/{document_id}/tree",
+        response_model=FamilyTree,
+        responses={404: {"model": ErrorResponse}},
+        tags=["documents"],
+    )
+    def get_document_tree(
+        document_id: int,
+        family_id: Optional[str] = Query(None, description="Only this family, e.g. D12-F003."),
+    ) -> Any:
+        """Every family on one page as a single tree; people named twice are joined."""
+        tree = family_tree.tree_for_document(document_id, family_id=family_id)
+        if tree is None:
+            raise HTTPException(status_code=404, detail=f"No records for document {document_id}")
+        return {**tree.to_dict(), "dot": tree.to_dot()}
 
     # ------------------------------------------------------------ extraction
 
