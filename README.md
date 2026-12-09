@@ -11,7 +11,8 @@
 An end-to-end OCR and NLP pipeline for digitizing handwritten Hindi manuscripts (Bahi records — genealogical/ritual ledgers). Processes scanned images through image preprocessing, Google Cloud Vision OCR, entity recognition, relation extraction, and stores structured results in a searchable database (SQLite by default, PostgreSQL through SQLAlchemy).
 
 The records can be searched from the command line, a REST API (FastAPI) or a web app (Streamlit),
-with spelling-tolerant name search that matches "रामकुमार" to "राम कुमार" and "शन्कर" to "शंकर".
+with spelling-tolerant name search that matches "रामकुमार" to "राम कुमार" and "शन्कर" to "शंकर",
+and names typed in Roman script by sound: "Hari Singh" finds "हरि सिंह", "Balwant" finds "बलवंत".
 Each page's entries are rebuilt into a family tree: the ledger writes "हरि सिंह बेटा मोहन सिंह
 पोता गोपाल सिंह", and the tree shows गोपाल सिंह → मोहन सिंह → हरि सिंह.
 One Docker image runs the API, the web app and the CLI, with Tesseract's Hindi model built in;
@@ -72,6 +73,7 @@ Hindi-Manuscript-Digitization/
 │   ├── search.py          # Filtered, paginated and fuzzy search + Excel/CSV export
 │   ├── family_tree.py     # Family trees from the stored relations (DOT, JSON, text)
 │   ├── fuzzy.py           # Devanagari spelling-tolerant name matching (RapidFuzz)
+│   ├── transliteration.py # Devanagari → Roman with Hindi schwa deletion; phonetic keys
 │   ├── api/               # FastAPI service: search and extraction endpoints
 │   ├── ui/app.py          # Streamlit web app
 │   ├── demo.py            # Synthetic sample pages for demos
@@ -270,6 +272,7 @@ manuscript search --relation "पिता"
 manuscript search --flagged                       # low-confidence records for review
 manuscript search --fuzzy "रामकुमार"              # spelling-tolerant, ranked by similarity
 manuscript search --fuzzy "शन्कर" --threshold 85
+manuscript search --fuzzy "Hari Singh"           # Roman script, matched by sound
 manuscript search --name "राम" --export results.xlsx   # or .csv
 manuscript stats
 ```
@@ -305,6 +308,15 @@ are drawn as labelled dotted lines.
 `--name` is an exact substring match. `--fuzzy` compares a normalized form of the name that
 ignores spacing, nukta, long/short vowel signs, half nasals (न्/ं) and the ब/व, श/ष/स and ण/न
 swaps common in Bahi spelling and OCR output, then ranks by edit-distance similarity (0–100).
+
+A `--fuzzy` name with Latin letters is compared by sound.
+[`transliteration.py`](src/manuscript_digitizer/transliteration.py) writes each Devanagari
+name the way a Hindi speaker would spell it in Roman script. It drops the inherent "a" where
+Hindi does not say it, so राम is "ram", कमला "kamla" and पार्वती "parvati". It then reduces both
+spellings to a phonetic key that merges the usual variants: sh/s, ee/i, oo/u, w/v/b, ph/f, x/ks,
+au/o, aspirated letters, doubled letters and "singh"/"sing". The tests check 40 names as people
+commonly type them, such as "Seeta Devi", "Laxmi Narayan", "Chhote Lal" and "Rathore". Each one
+ranks its own ledger name first. The web app also shows every search result in Roman script.
 
 ### REST API
 

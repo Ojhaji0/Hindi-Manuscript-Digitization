@@ -179,7 +179,7 @@ def create_app() -> FastAPI:
 
     @app.get("/persons/fuzzy", response_model=List[ScoredPerson], tags=["persons"])
     def fuzzy_persons(
-        name: str = Query(..., min_length=1, examples=["रामकुमार"]),
+        name: str = Query(..., min_length=1, examples=["रामकुमार", "Hari Singh"]),
         threshold: float = Query(75.0, ge=0, le=100),
         limit: int = Query(20, ge=1, le=200),
     ) -> Any:
@@ -187,6 +187,7 @@ def create_app() -> FastAPI:
         Spelling-tolerant name search, best match first.
 
         "रामकुमार" finds "राम कुमार", "शन्कर" finds "शंकर", "बिजय" finds "विजय".
+        A name in Roman script is matched by sound: "Hari Singh" finds "हरि सिंह".
         """
         rows, _ = search.fuzzy_search(name, threshold=threshold, limit=limit)
         return rows

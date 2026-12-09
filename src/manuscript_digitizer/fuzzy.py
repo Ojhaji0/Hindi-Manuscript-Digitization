@@ -5,6 +5,9 @@ The same name is written many ways in Bahi ledgers and in OCR output:
 "रामकुमार" / "राम कुमार", "शंकर" / "शन्कर", "बिजय" / "विजय", "सीता" / "सिता".
 ``match_key`` reduces a name to a key that ignores those differences, and
 ``score`` compares two keys with an edit-distance ratio from RapidFuzz.
+
+A name typed in Roman script ("Hari Singh", "shyam lal") is compared through
+``transliteration.phonetic_key`` instead, which reads both scripts aloud.
 """
 
 from __future__ import annotations
@@ -12,9 +15,11 @@ from __future__ import annotations
 import re
 import unicodedata
 from functools import lru_cache
-from typing import Dict, List, Mapping, Sequence, Tuple, TypeVar
+from typing import Callable, Dict, List, Mapping, Sequence, Tuple, TypeVar
 
 from rapidfuzz import fuzz, process
+
+from .transliteration import has_latin, phonetic_key
 
 K = TypeVar("K")
 
@@ -59,9 +64,15 @@ def match_key(text: str) -> str:
     return key.translate(_SOUND_ALIKE)
 
 
+def key_for(query: str) -> Callable[[str], str]:
+    """The key to compare ``query`` with: phonetic for Roman script, else ``match_key``."""
+    return phonetic_key if has_latin(query) else match_key
+
+
 def score(a: str, b: str) -> float:
-    """Similarity of two names from 0 to 100."""
-    ka, kb = match_key(a), match_key(b)
+    """Similarity of two names from 0 to 100, in either script."""
+    key = phonetic_key if has_latin(a) or has_latin(b) else match_key
+    ka, kb = key(a), key(b)
     if not ka or not kb:
         return 0.0
     return float(fuzz.ratio(ka, kb))
@@ -79,8 +90,10 @@ def best_matches(
     ``candidates`` maps an id to one or more names for it (for example the given
     name and the full name); a candidate scores as its best-matching name.
     Returns ``(id, score)`` pairs, best first, at or above ``threshold``.
+    A query in Roman script ("Hari Singh") is matched phonetically.
     """
-    query_key = match_key(query)
+    key = key_for(query)
+    query_key = key(query)
     if not query_key:
         return []
 
@@ -88,15 +101,15 @@ def best_matches(
     owners: Dict[str, List[K]] = {}
     for cid, names in candidates.items():
         for name in names:
-            key = match_key(name)
-            if key:
-                owners.setdefault(key, []).append(cid)
+            name_key = key(name)
+            if name_key:
+                owners.setdefault(name_key, []).append(cid)
 
     best: Dict[K, float] = {}
-    for key, value, _index in process.extract(
+    for matched_key, value, _index in process.extract(
         query_key, list(owners), scorer=fuzz.ratio, score_cutoff=threshold, limit=None
     ):
-        for cid in owners[key]:
+        for cid in owners[matched_key]:
             if value > best.get(cid, -1.0):
                 best[cid] = value
 

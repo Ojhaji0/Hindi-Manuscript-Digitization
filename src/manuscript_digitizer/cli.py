@@ -206,7 +206,10 @@ def process(
 def search(
     name: Optional[str] = typer.Option(None, "--name", help="Person name (partial match)."),
     fuzzy_name: Optional[str] = typer.Option(
-        None, "--fuzzy", help="Person name, tolerant of spelling and OCR differences."
+        None,
+        "--fuzzy",
+        help="Person name, tolerant of spelling and OCR differences; Devanagari or Roman "
+        "script (हरि सिंह or 'Hari Singh').",
     ),
     caste: Optional[str] = typer.Option(None, "--caste", help="Caste (partial match)."),
     place: Optional[str] = typer.Option(None, "--place", help="Village / place of origin."),
@@ -356,7 +359,9 @@ def demo() -> None:
 
     doc_ids = load_demo_data()
     console.print(f"Loaded {len(doc_ids)} sample pages: {', '.join(SAMPLE_PAGES)}")
-    console.print("Try: [cyan]manuscript search --fuzzy रामकुमार[/]")
+    console.print(
+        "Try: [cyan]manuscript search --fuzzy रामकुमार[/] or [cyan]--fuzzy 'Hari Singh'[/]"
+    )
 
 
 @app.command()

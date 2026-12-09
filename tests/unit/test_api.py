@@ -118,6 +118,8 @@ class TestPersons:
         assert rows[0]["given_name"] == "राम"
         assert rows[0]["score"] == 100
         assert filled.get("/persons/fuzzy").status_code == 422
+        rows = filled.get("/persons/fuzzy", params={"name": "Ram Singh"}).json()
+        assert [(r["given_name"], r["score"]) for r in rows] == [("राम", 100)]
 
     def test_get_person(self, filled):
         person_id = filled.get("/persons").json()["items"][0]["person_id"]

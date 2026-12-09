@@ -66,7 +66,10 @@ flowchart LR
 5. **Search** (`search.py`, `fuzzy.py`): structured filters with pagination, and fuzzy
    name search. Names are normalised before comparison (nukta dropped, chandrabindu and
    half nasals turned into anusvara, श/ष→स, ब→व, ण→न, long vowels shortened, spaces
-   removed) and then scored with RapidFuzz, so "बिजय" matches "विजय".
+   removed) and then scored with RapidFuzz, so "बिजय" matches "विजय". A name typed in
+   Roman script goes through `transliteration.py` instead: Devanagari names are read
+   aloud in Latin letters (with Hindi schwa deletion: राम → ram, कमला → kamla) and both
+   sides are reduced to a phonetic key, so "Hari Singh" matches "हरि सिंह".
 6. **Family trees** (`family_tree.py`): reads the stored relation text back into parent,
    spouse and brother links, infers the ones the ledger leaves out (a grandfather is the
    named father's father; brothers share parents), numbers the generations and renders
@@ -105,6 +108,7 @@ config.py  models.py  exceptions.py  logging_config.py    ← shared
 | SQLite default, PostgreSQL optional | One file is enough for a single archive; the same code serves a shared deployment. |
 | Synthetic benchmark pages | Real ledgers belong to families and cannot be published. Generated pages make every number reproducible; the limits are stated next to the results. |
 | Own Samvat converter, from astronomy | A Samvat date names a tithi, which depends on the angle between the Moon and the Sun at sunrise, so no fixed table or offset works. Computing the positions (Meeus) needs no data files or network, and is checked against the Swiss Ephemeris and published festival dates. Purnimanta month counting and New Delhi sunrise follow North Indian ledgers. |
+| Own romanization with schwa deletion, not a transliteration library | Scheme libraries (ITRANS, IAST) write every inherent "a" (राम → rāma), which is not how anyone types a name. Searching needs the spelling people use, and a rule that drops the silent "a" gets राम, कमला and पार्वती right where a letter-by-letter mapping gets all three wrong. |
 | Trees rebuilt from relation text, not stored | The relation strings are already the record of who is whose kin, and archivists correct them by hand. Rebuilding on demand keeps one source of truth, needs no schema change and works on every database written so far. |
 | Thread pool for batches | OCR is I/O (API calls) or a subprocess (Tesseract), so threads run in parallel without the cost of processes. |
 
