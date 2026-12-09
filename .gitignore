@@ -13,9 +13,17 @@ venv/
 .venv/
 env/
 
-# Database files (generated at runtime)
+# Runtime data (database, OCR cache, logs, tuned params)
+data/*
+!data/.gitkeep
 manuscripts.db
 cache.db
+*.db-wal
+*.db-shm
+best_params.json
+
+# Local configuration
+.env
 
 # Google credentials (NEVER commit)
 credentials*.json
@@ -28,6 +36,17 @@ service_account*.json
 *.csv
 augmented_images/
 augmented/
+reports/
+
+# Tooling caches
+.pytest_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
 
 # Logs
 processing_log.csv

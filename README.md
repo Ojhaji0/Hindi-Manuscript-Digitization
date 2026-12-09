@@ -1,6 +1,43 @@
 # Hindi Manuscript Digitization
 
-An end-to-end OCR and NLP pipeline for digitizing handwritten Hindi manuscripts (Bahi records — genealogical/ritual ledgers). Processes scanned images through image preprocessing, Google Cloud Vision OCR, entity recognition, relation extraction, and stores structured results in a searchable SQLite database.
+[![CI](https://github.com/Ojhaji0/Hindi-Manuscript-Digitization/actions/workflows/ci.yml/badge.svg)](https://github.com/Ojhaji0/Hindi-Manuscript-Digitization/actions/workflows/ci.yml)
+[![Docker](https://github.com/Ojhaji0/Hindi-Manuscript-Digitization/actions/workflows/docker.yml/badge.svg)](https://github.com/Ojhaji0/Hindi-Manuscript-Digitization/actions/workflows/docker.yml)
+[![codecov](https://codecov.io/gh/Ojhaji0/Hindi-Manuscript-Digitization/graph/badge.svg)](https://codecov.io/gh/Ojhaji0/Hindi-Manuscript-Digitization)
+![Python](https://img.shields.io/badge/python-3.8%20%7C%203.10%20%7C%203.12%20%7C%203.13-blue)
+[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Checked with mypy](https://img.shields.io/badge/mypy-checked-2a6db2)](https://mypy-lang.org/)
+
+An end-to-end OCR and NLP pipeline for digitizing handwritten Hindi manuscripts (Bahi records — genealogical/ritual ledgers). Processes scanned images through image preprocessing, Google Cloud Vision OCR, entity recognition, relation extraction, and stores structured results in a searchable database (SQLite by default, PostgreSQL through SQLAlchemy).
+
+The records can be searched from the command line, a REST API (FastAPI) or a web app (Streamlit),
+with spelling-tolerant name search that matches "रामकुमार" to "राम कुमार" and "शन्कर" to "शंकर".
+One Docker image runs the API, the web app and the CLI, with Tesseract's Hindi model built in;
+`docker compose up` adds PostgreSQL.
+
+---
+
+## Results
+
+Measured with `manuscript evaluate benchmark` on synthetic ledger pages (seed 7; full tables,
+method and limits in [docs/benchmarks](docs/benchmarks/README.md)). Real ledgers cannot be
+published, so the pages are generated and printed; handwritten pages score lower on OCR.
+
+| | Result |
+|---|---|
+| OCR under scan defects (Tesseract `hin`) | Preprocessing keeps the character error rate at **1.3%** under noise, shadow, stains and wear, where raw OCR reaches 30–96% |
+| End-to-end extraction on damaged pages | Record F1 **~80%** with preprocessing vs 15–46% raw (shadowed, stained, noisy, worn pages) |
+| NLP extraction on clean text | **100%** F1 on 500 pages / 3,289 persons (regression baseline) |
+| Database searches, 34,000 persons | **56%** lower latency on average with indexes (up to 93% for document lookups) |
+| Fuzzy name search, 34,000 persons | **7–13 ms** per query |
+| OCR result cache | **99%** less time on repeated pages (174 ms → 1.4 ms) |
+| Parallel batch processing | **52%** less wall time with 4 workers |
+
+The remaining OCR errors are mostly digits ("1" read as "4"), which cost dates and keep
+record F1 near 80% even on clean pages.
+
+See also: [architecture and design decisions](docs/architecture.md) ·
+[changelog](CHANGELOG.md) · [contributing](CONTRIBUTING.md).
 
 ---
 
@@ -8,54 +45,130 @@ An end-to-end OCR and NLP pipeline for digitizing handwritten Hindi manuscripts 
 
 ```
 Hindi-Manuscript-Digitization/
-│
-├── pipeline/
-│   ├── preprocessing.py     # 5-step OpenCV image preprocessing
-│   ├── ocr.py               # Google Vision OCR + hash-based cache
-│   ├── nlp.py               # 5-stage NLP pipeline (NER + relation extraction)
-│   └── database.py          # SQLite schema, write, index layer
-│
-├── batch_processor.py       # Process entire image folders end-to-end
-├── search.py                # CLI search interface for researchers
-├── evaluate.py              # Accuracy metrics (CER, F1) + query benchmarking
-├── augment.py               # Image augmentation for robustness testing
-├── tune_preprocessing.py    # Hyperparameter grid search for preprocessing
-├── create_ground_truth.py   # Helper: auto-generate ground truth JSON templates
-│
-├── ground_truth/            # Manually verified JSON annotation files (you create these)
-├── manuscripts.db           # SQLite output database (auto-generated)
-├── cache.db                 # Vision API response cache (auto-generated)
-├── processing_log.csv       # Batch processing audit trail (auto-generated)
-├── best_params.json         # Best preprocessing params from tuning (auto-generated)
-└── requirements.txt
+├── src/manuscript_digitizer/
+│   ├── preprocessing.py   # 5-step OpenCV image preprocessing
+│   ├── ocr/               # Pluggable OCR engines + result cache
+│   │   ├── base.py        #   OCRBackend interface
+│   │   ├── google_vision.py  # Google Cloud Vision, with retries
+│   │   ├── tesseract.py   #   Tesseract 5, offline
+│   │   ├── cache.py       #   SQLite cache keyed by image + engine + preprocessing
+│   │   └── service.py     #   detect_text(), engine selection
+│   ├── nlp/               # 5-stage NLP pipeline
+│   │   ├── patterns.py    #   60+ regex patterns and lexicons
+│   │   ├── text.py        #   cleaning, segmentation, name helpers
+│   │   ├── entities.py    #   optional Google NLP named entities
+│   │   ├── relations.py   #   people and family relations per line
+│   │   ├── dates.py       #   Gregorian and Vikram Samvat dates
+│   │   ├── validation.py  #   review flags
+│   │   └── pipeline.py    #   run_nlp_pipeline()
+│   ├── models.py          # PersonRecord dataclass
+│   ├── exceptions.py      # ManuscriptError hierarchy
+│   ├── orm.py             # SQLAlchemy models: documents, persons, rituals, locations
+│   ├── storage.py         # Engines, sessions, transactional writes, indexes
+│   ├── batch.py           # Folder-level parallel processing with resume
+│   ├── search.py          # Filtered, paginated and fuzzy search + Excel/CSV export
+│   ├── fuzzy.py           # Devanagari spelling-tolerant name matching (RapidFuzz)
+│   ├── api/               # FastAPI service: search and extraction endpoints
+│   ├── ui/app.py          # Streamlit web app
+│   ├── demo.py            # Synthetic sample pages for demos
+│   ├── synthetic.py       # Seeded ledger-page generator + renderer with scan defects
+│   ├── benchmark.py       # Reproducible benchmark suite
+│   ├── evaluation.py      # Accuracy (F1) and latency benchmarks
+│   ├── tuning.py          # Grid search over preprocessing parameters
+│   ├── augmentation.py    # Image augmentation for robustness testing
+│   ├── ground_truth.py    # Pre-filled annotation templates
+│   ├── metrics.py         # CER, precision / recall / F1
+│   ├── config.py          # Settings from environment / .env
+│   ├── logging_config.py  # Console or JSON logging
+│   └── cli.py             # `manuscript` command-line interface
+├── tests/
+│   ├── unit/              # Fast tests, no network: OCR engines are faked
+│   └── integration/       # Real Tesseract OCR on rendered Hindi pages
+├── .github/workflows/     # CI, Docker build + publish, demo deployment
+├── docs/                  # Architecture notes and generated benchmark results
+├── docker/                # Container entrypoint and health check
+├── deploy/huggingface/    # Hugging Face Space card for the hosted demo
+├── Dockerfile             # Multi-stage image: API, web app and CLI
+├── docker-compose.yml     # PostgreSQL + API + web app
+├── notebooks/exploration/ # Original prototype notebooks
+├── ground_truth/          # Annotation format (TEMPLATE.json)
+├── data/                  # Runtime output: database, OCR cache, logs (git-ignored)
+├── pyproject.toml
+└── .env.example
+```
+
+---
+
+## Quick Start with Docker
+
+```bash
+docker compose up --build
+```
+
+| | |
+|---|---|
+| Web app | http://localhost:8501 |
+| API docs | http://localhost:8000/docs |
+
+This starts PostgreSQL, the REST API and the Streamlit app, and loads three synthetic
+sample pages so search has something to find. OCR uses Tesseract with the Hindi model, so no
+cloud account is needed. Set `MANUSCRIPT_DEMO_DATA=false` to start with an empty database.
+
+The image also works on its own, with a SQLite file in the `/app/data` volume:
+
+```bash
+docker build -t manuscript-digitizer .
+docker run -p 8000:8000 -v manuscripts:/app/data manuscript-digitizer                # API
+docker run -p 8501:8501 -v manuscripts:/app/data -e MANUSCRIPT_SERVICE=ui manuscript-digitizer
+docker run -v manuscripts:/app/data -v "$PWD/images:/images" manuscript-digitizer     process /images --backend tesseract                                              # any CLI command
 ```
 
 ---
 
 ## Setup
 
-### 1. Install dependencies
+Python 3.10 or newer is recommended (3.8 still runs, but Google's client libraries warn on it).
+
+### 1. Install
 
 ```bash
-pip install -r requirements.txt
+python -m venv .venv
+# Windows: .venv\Scripts\activate    Linux / Mac: source .venv/bin/activate
+pip install -e .                    # core (Google Vision)
+pip install -e ".[tesseract]"       # + offline Tesseract engine
+pip install -e ".[api,ui]"          # + REST API and web app
+pip install -e ".[postgres]"        # + PostgreSQL driver
+pip install -e ".[dev,tesseract,api,ui]"   # everything, plus lint, type-check and test tools
 ```
 
-### 2. Set up Google Cloud credentials
+This installs the package and the `manuscript` command. `python -m manuscript_digitizer` works too.
+
+### 2. Configure
 
 ```bash
-# Download your service account JSON from Google Cloud Console
-# Then set the environment variable:
-
-# Windows
-set GOOGLE_APPLICATION_CREDENTIALS=C:\path\to\your-credentials.json
-
-# Linux / Mac
-export GOOGLE_APPLICATION_CREDENTIALS=/path/to/your-credentials.json
+cp .env.example .env
 ```
+
+Set `MANUSCRIPT_GOOGLE_CREDENTIALS` (or the standard `GOOGLE_APPLICATION_CREDENTIALS`) to your
+service-account JSON key. Every other setting has a sensible default; run `manuscript config`
+to see the values in effect.
 
 You need two APIs enabled in Google Cloud Console:
 - **Cloud Vision API** — for OCR
-- **Cloud Natural Language API** — for entity recognition
+- **Cloud Natural Language API** — for entity recognition (optional; regex stages run without it)
+
+### 3. Choose an OCR engine
+
+| Engine | `--backend` | Needs | Notes |
+|---|---|---|---|
+| Google Cloud Vision | `google` (default) | service-account key | Best on handwriting; transient API errors are retried with backoff |
+| Tesseract 5 | `tesseract` | Tesseract binary + `hin.traineddata` | Free and offline; weaker on handwriting |
+
+Pick one per command (`manuscript process images/ --backend tesseract`) or set
+`MANUSCRIPT_OCR_BACKEND`. For Tesseract, download
+[`hin.traineddata`](https://github.com/tesseract-ocr/tessdata_best) into Tesseract's `tessdata`
+folder. On Windows the default install location is found automatically; elsewhere set
+`MANUSCRIPT_TESSERACT_CMD` if `tesseract` is not on `PATH`.
 
 ---
 
@@ -66,133 +179,179 @@ Image File
     │
     ▼
 [Stage 1] preprocessing.py
-  Grayscale → Denoise → Adaptive Binarize → Deskew → Border Crop
+  Grayscale → Median denoise → Background flattening → Otsu → Speck removal → Deskew → Crop
     │
     ▼
-[Stage 2] ocr.py
-  Google Cloud Vision (Document Text Detection, Hindi language hint)
-  + MD5 hash cache (skips API call on repeat images)
+[Stage 2] ocr/
+  OCRBackend: Google Cloud Vision (Hindi hint, retries) or Tesseract (offline)
+  + cache keyed by image hash, engine and preprocessing settings
     │
     ▼
-[Stage 3] nlp.py — clean_text()
+[Stage 3] nlp/text.py — clean_text()
   Whitespace normalization, Devanagari digit conversion
     │
     ▼
-[Stage 4] nlp.py — segment_paragraphs()
+[Stage 4] nlp/text.py — segment_paragraphs()
   Split by newline markers into paragraph blocks
     │
     ▼
-[Stage 5] nlp.py — extract_entities()
+[Stage 5] nlp/entities.py — extract_entities()
   Google Natural Language API: identifies PERSON and LOCATION entities
     │
     ▼
-[Stage 6] nlp.py — extract_relations()
+[Stage 6] nlp/relations.py — extract_from_paragraph()
   60+ regex patterns: primary person markers, family relationships,
   ritual details, caste/subcaste, dates (Gregorian + Hindu calendar)
     │
     ▼
-[Stage 7] nlp.py — validate_records()
+[Stage 7] nlp/validation.py — validate_records()
   Confidence scoring (0.0–1.0), low-confidence records flagged
     │
     ▼
-[Stage 8] database.py
-  SQLite: documents, persons, rituals, locations tables
+[Stage 8] storage.py + orm.py
+  SQLAlchemy 2.0: documents, persons, rituals, locations tables
   Indexed on name, caste, place, date, family_id
+    │
+    ▼
+[Search] search.py, fuzzy.py  →  CLI · REST API (api/) · web app (ui/)
 ```
 
 ---
 
 ## Usage
 
-### Process a single image
+```bash
+manuscript --help                 # all commands
+manuscript --log-level DEBUG ...  # more detail; add --json-logs for JSON lines
+```
+
+### Process a folder of images
+
+```bash
+manuscript process images/ --workers 4
+```
+
+Runs preprocessing → OCR → NLP → database for every image. Images already marked successful in
+the processing log are skipped, so an interrupted run can simply be restarted. If tuned
+preprocessing parameters were saved (see below) they are used automatically.
+
+Options: `--backend google|tesseract`, `--workers N`, `--no-cache`, `--no-preprocess`,
+`--params params.json`. Re-processing an image replaces its earlier records, so the database
+never holds duplicates.
+
+### Use it from Python
 
 ```python
-from pipeline.ocr import detect_text
-from pipeline.nlp import run_nlp_pipeline
-from pipeline.database import write_records
+from manuscript_digitizer import detect_text, run_nlp_pipeline, write_records
 
-ocr_text = detect_text("path/to/image.jpg")
-records  = run_nlp_pipeline(ocr_text, file_name="image.jpg")
+ocr_text = detect_text("path/to/image.jpg", backend="tesseract")
+records = run_nlp_pipeline(ocr_text, file_name="image.jpg")  # list[PersonRecord]
 write_records(records, file_name="image.jpg")
 ```
 
-### Process an entire folder (batch)
-
-```bash
-python batch_processor.py images/ --workers 4
-```
-
-Options:
-```
---workers N       Parallel Vision API workers (default: 4)
---no-cache        Disable OCR response cache
---no-preprocess   Skip image preprocessing
---credentials     Path to Google Cloud JSON key
---log             Custom path for processing log CSV
-```
+Adding an OCR engine means subclassing `manuscript_digitizer.ocr.OCRBackend` (implement
+`recognize(image_bytes) -> str`) and registering it in `ocr/service.py`.
 
 ### Search the database
 
 ```bash
-# Search by person name
-python search.py --name "राम कुमार"
-
-# Filter by caste
-python search.py --caste "राजपूत"
-
-# Filter by village/place
-python search.py --place "आगरा"
-
-# Date range (Gregorian years)
-python search.py --date-range 1900 1950
-
-# All members of a family
-python search.py --family-id F042
-
-# By relationship type
-python search.py --relation "पिता"
-
-# Records flagged as low-confidence (for human review)
-python search.py --flagged
-
-# Database summary statistics
-python search.py --stats
-
-# Export any search to Excel
-python search.py --name "राम" --export results.xlsx
+manuscript search --name "राम कुमार"
+manuscript search --caste "राजपूत"
+manuscript search --place "आगरा"
+manuscript search --years 1900 1950
+manuscript search --family F042
+manuscript search --relation "पिता"
+manuscript search --flagged                       # low-confidence records for review
+manuscript search --fuzzy "रामकुमार"              # spelling-tolerant, ranked by similarity
+manuscript search --fuzzy "शन्कर" --threshold 85
+manuscript search --name "राम" --export results.xlsx   # or .csv
+manuscript stats
 ```
+
+`--name` is an exact substring match. `--fuzzy` compares a normalized form of the name that
+ignores spacing, nukta, long/short vowel signs, half nasals (न्/ं) and the ब/व, श/ष/स and ण/न
+swaps common in Bahi spelling and OCR output, then ranks by edit-distance similarity (0–100).
+
+### REST API
+
+```bash
+manuscript serve                  # http://127.0.0.1:8000/docs for interactive docs
+manuscript serve --host 0.0.0.0 --port 8080
+```
+
+| Method | Path | What it does |
+|---|---|---|
+| GET | `/health` | Liveness, version, database check |
+| GET | `/stats` | Record counts and average confidence |
+| GET | `/persons` | Filter by name, caste, place, relation, family, gender, flag, year range; paginated |
+| GET | `/persons/fuzzy?name=` | Spelling-tolerant name search with scores |
+| GET | `/persons/{id}`, `/families/{family_id}` | One person, or a whole family |
+| GET | `/documents`, `/documents/{id}` | Processed pages and the persons found on each |
+| POST | `/extract/text` | Run the NLP stage on text; nothing is stored |
+| POST | `/extract/image?store=true` | Upload a page: OCR + NLP, optionally saved |
+
+```bash
+curl "http://127.0.0.1:8000/persons/fuzzy?name=रामकुमार"
+curl -X POST http://127.0.0.1:8000/extract/text      -H "Content-Type: application/json"      -d '{"text": "जात राजपूत तोमर वासी आगरा
+प्रा0 राम कुमार बेटा श्याम लाल"}'
+```
+
+Set `MANUSCRIPT_API_KEY` to require an `X-API-Key` header on the two POST endpoints; reads stay
+open. Uploads are limited to `MANUSCRIPT_MAX_UPLOAD_MB` (15 MB by default) and to image types.
+OCR set-up problems return 503 and OCR engine failures 502, with the reason in `detail`.
+
+### Web app
+
+```bash
+manuscript demo                   # optional: load three synthetic sample pages
+manuscript ui                     # http://localhost:8501
+```
+
+Three tabs: **Extract** (paste text or upload a page, review the records, save them),
+**Search** (fuzzy name plus caste, place, relation, year and review filters, CSV download) and
+**Database** (counts and processed documents). Text extraction works without any OCR engine.
 
 ### Augment images for robustness testing
 
 ```bash
-python augment.py images/ augmented_images/ --variants 5
+manuscript augment images/ augmented/ --variants 5
 ```
 
-Generates variants per image: rotation (±2°, ±5°, ±10°), brightness, contrast, Gaussian noise, blur.
+Variants per image: rotation (±2°, ±5°, 10°), brightness, contrast, Gaussian noise, blur.
 
 ### Tune preprocessing hyperparameters
 
 ```bash
-python tune_preprocessing.py \
-  --ground-truth ground_truth/ \
-  --image-folder images/ \
-  --save
+manuscript tune --ground-truth ground_truth/ --images images/ --save
 ```
 
-Grid searches over: blur kernel size, adaptive threshold block size, threshold constant, deskew tolerance, Otsu vs adaptive. Saves best parameters to `best_params.json`.
+Grid-searches blur kernel, adaptive-threshold block size and constant, deskew tolerance and
+Otsu vs adaptive thresholding, scored by OCR character error rate. `--save` stores the best set
+for `manuscript process`.
 
-### Evaluate accuracy and benchmark queries
+### Evaluate accuracy and benchmark
 
 ```bash
-# Accuracy against ground truth
-python evaluate.py accuracy --ground-truth ground_truth/ --image-folder images/
+# The whole reproducible suite on synthetic pages → docs/benchmarks/
+manuscript evaluate benchmark            # add --quick for a fast, smaller run
 
-# Query speed benchmark (before vs after indexing)
-python evaluate.py benchmark --runs 100
+# Field-level precision / recall / F1 against ground truth (uses the stored ocr_text)
+manuscript evaluate accuracy --ground-truth ground_truth/
 
-# Both at once
-python evaluate.py all --ground-truth ground_truth/
+# Re-run OCR on the images, raw vs preprocessed
+manuscript evaluate accuracy --ground-truth ground_truth/ --images images/ --compare
+
+# Query latency without vs with indexes
+manuscript evaluate queries --runs 100
+
+# OCR latency without vs with the response cache
+manuscript evaluate inference --images images/
 ```
+
+Every evaluate command accepts `--output report.json` to save the full results.
+The benchmark needs Tesseract with Hindi data, a Devanagari font and Pillow with libraqm for its
+OCR sections; the Docker `benchmark` target has all three
+(see [docs/benchmarks](docs/benchmarks/README.md)).
 
 ---
 
@@ -202,17 +361,19 @@ Ground truth files are manually verified records used to measure accuracy. See t
 
 ### Quick start — auto-generate templates
 
-Instead of typing from scratch, run `create_ground_truth.py` on your images. It runs the pipeline, pre-fills a JSON with the pipeline's best guess, and you just **correct the mistakes**:
+Instead of typing from scratch, generate templates. The command runs the pipeline, pre-fills a JSON with its best guess, and you just **correct the mistakes**:
 
 ```bash
-# Single image
-python create_ground_truth.py image00015.jpg --output-dir ground_truth/
-
-# Entire folder (generates one JSON per image)
-python create_ground_truth.py images/ --output-dir ground_truth/ --batch
+manuscript ground-truth create image00015.jpg --output-dir ground_truth/
+manuscript ground-truth create images/ --output-dir ground_truth/   # whole folder
+manuscript ground-truth create images/ --no-ocr                      # empty templates
 ```
 
-Then open each JSON in any text editor, fix wrong fields, and save. That's it.
+Open each JSON, fix wrong fields, then remove the helper keys:
+
+```bash
+manuscript ground-truth clean ground_truth/*.json
+```
 
 ### Ground Truth Guide
 
@@ -270,7 +431,9 @@ Each file in `ground_truth/` corresponds to one manuscript image.
 
 ## Output Database Schema
 
-The pipeline writes to `manuscripts.db` (SQLite):
+The pipeline writes to `data/manuscripts.db` (SQLite) by default. The schema is defined with
+SQLAlchemy in `orm.py`, so `MANUSCRIPT_DATABASE_URL=postgresql+psycopg://user:pass@host/db`
+switches to PostgreSQL (install the `postgres` extra) with no code changes.
 
 ```sql
 TABLE documents    -- one row per processed image
@@ -279,7 +442,11 @@ TABLE rituals      -- ritual dates linked to each person
 TABLE locations    -- normalized unique place names
 ```
 
-**Indexes** on: `persons.given_name`, `persons.caste`, `persons.place`, `persons.family_id`, `rituals.ritual_date_gregorian` — these produce the query speed improvement measured by `evaluate.py benchmark`.
+**Indexes** on `persons(given_name, surname)`, `persons.caste`, `persons.place`,
+`persons.family_id`, `persons.flagged`, `rituals.ritual_date_gregorian`, `rituals.family_id`,
+`locations.normalized_name` and the foreign keys `persons.document_id`, `rituals.person_id` and
+`rituals.document_id`. Databases created by an older version get missing indexes on first start.
+`manuscript evaluate queries` measures each search with and without them.
 
 ---
 
@@ -308,7 +475,91 @@ Each person record contains:
 
 ## Performance Notes
 
-- **Caching:** The `cache.db` stores Vision API responses keyed by image MD5 hash. Re-processing the same images skips API calls entirely, significantly reducing latency on re-runs.
-- **Parallel OCR:** `batch_processor.py` uses `ThreadPoolExecutor` (default 4 workers) since Vision API calls are network I/O-bound. Increase `--workers` for faster batch processing on large datasets.
-- **Resume capability:** `processing_log.csv` tracks processed files. Re-running `batch_processor.py` skips already-successful images automatically.
-- **Indexes:** Database indexes are built after bulk insert (faster writes), then queries run against indexed columns for fast retrieval.
+- **Caching:** `data/ocr_cache.db` stores OCR results keyed by image MD5 hash, OCR engine and preprocessing settings. Re-processing the same images skips OCR entirely, while changing the engine or the preprocessing parameters correctly triggers a fresh call.
+- **Parallel OCR:** `manuscript process` uses `ThreadPoolExecutor` (default 4 workers) since Vision API calls are network I/O-bound. Increase `--workers` for faster batch processing on large datasets.
+- **Resume capability:** `data/processing_log.csv` tracks processed files. Re-running `manuscript process` skips already-successful images automatically.
+- **Indexes:** Indexes are created with the schema and back every search filter. `manuscript evaluate queries` drops them for a full-scan baseline, then rebuilds them.
+- **Fuzzy search:** RapidFuzz scores all names in C++; normalization runs once per name per query.
+
+---
+
+## Development
+
+```bash
+pip install -e ".[dev,tesseract,api,ui]"
+pre-commit install           # run ruff and mypy on every commit
+pre-commit run --all-files   # or run them now
+```
+
+| Tool | Purpose | Run alone |
+|---|---|---|
+| ruff | lint + import sorting + formatting | `ruff check .` / `ruff format .` |
+| mypy | static type checking | `mypy` |
+| pytest | unit and integration tests, with coverage | `pytest --cov` |
+
+Configuration for all of them lives in `pyproject.toml`. Errors raised by the package derive from
+`manuscript_digitizer.exceptions.ManuscriptError`; the CLI prints them as one-line messages.
+
+### Tests
+
+```bash
+pytest -m "not integration" --cov   # unit tests: ~300 tests, about 15 seconds, no network
+pytest -m integration               # real Tesseract OCR (skipped if it is not installed)
+```
+
+- **Unit tests** never call Google or Tesseract. A fake OCR engine stands in, so the cache,
+  batch resume, evaluation and CLI are all tested offline. The Vision client and pytesseract
+  are replaced with fakes to test retries, error handling and configuration checks.
+- **NLP regression tests** pin down the extraction rules on real Bahi phrasing: names that stop
+  at kinship words, `स्त्री` entries, conjoined names (`अजय व विजय`), caste lines and dates.
+- **API and web app tests** drive every endpoint through FastAPI's `TestClient` (validation,
+  pagination, upload limits, API key, error codes) and run the Streamlit app headless with
+  `AppTest`: extract the sample text, save it, then find it again with a fuzzy search.
+- **Integration tests** render a Hindi line with a Devanagari font, OCR it with Tesseract and
+  run it through the whole pipeline into SQLite. They need `tesseract`, `hin.traineddata`
+  and a Devanagari font; set `REQUIRE_OCR=1` to make a missing install fail instead of skip.
+- Every test gets its own temporary data folder and no Google credentials, so a local `.env`
+  or database is never touched.
+
+### Continuous integration
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request and every push to `main`:
+
+| Job | What it checks |
+|---|---|
+| Lint and type check | `ruff check`, `ruff format --check`, `mypy` on the oldest supported Python |
+| Tests | unit tests with coverage on Python 3.8, 3.10, 3.12, 3.13 (Ubuntu) and 3.12 (Windows); coverage must stay above 85% |
+| OCR integration | installs Tesseract with Hindi data and runs the integration tests |
+
+[`.github/workflows/docker.yml`](.github/workflows/docker.yml) builds the image, starts the API and
+the web app from it and checks them over HTTP (health, stats, a misspelled-name search). Pushes to
+`main` and version tags publish the image to the GitHub Container Registry as
+`ghcr.io/ojhaji0/manuscript-digitizer`.
+
+Dependabot opens monthly update PRs for Python packages, GitHub Actions and the Docker base image.
+
+---
+
+## Deployment
+
+### Hosted demo on Hugging Face Spaces
+
+[`.github/workflows/deploy-demo.yml`](.github/workflows/deploy-demo.yml) publishes the web app
+to a Hugging Face Space (Docker SDK, free CPU tier) on every version tag, or on demand from the
+Actions tab. One-time setup:
+
+1. Create a Hugging Face access token with **write** permission.
+2. In the GitHub repository, add it under *Settings → Secrets and variables → Actions* as the
+   secret `HF_TOKEN`, and add a variable `HF_SPACE` with the Space id, such as
+   `your-hf-user/hindi-manuscript-digitizer`. The Space is created on the first run.
+3. Run the **Deploy demo** workflow.
+
+The Space builds the same Dockerfile, serves the web app on port 7860 and loads the sample
+pages at start-up. Its disk is not persistent: saved records disappear when the Space restarts.
+
+### Your own server
+
+Copy `.env.example` to `.env`, set `POSTGRES_PASSWORD` and `MANUSCRIPT_API_KEY`, and run
+`docker compose up -d`. Put a reverse proxy with TLS (Caddy, nginx) in front of ports 8000
+and 8501. Every container has a health check, logs are JSON lines, and the database is
+created and indexed on first start.

@@ -1,0 +1,54 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/).
+
+## [1.0.0] - 2026-12-09
+
+The prototype notebooks have become an installable, tested and deployable package.
+
+### Added
+- `manuscript` command-line interface: `process`, `search`, `stats`, `serve`, `ui`,
+  `demo`, `augment`, `tune`, `evaluate` and `ground-truth` commands.
+- Pluggable OCR engines: Google Cloud Vision (with retries) and offline Tesseract,
+  behind one interface, with a result cache keyed by image, engine and preprocessing.
+- SQLAlchemy 2.0 storage: SQLite by default, PostgreSQL through `MANUSCRIPT_DATABASE_URL`;
+  transactional writes, so re-processing a page never leaves duplicates.
+- Spelling-tolerant Devanagari name search (RapidFuzz on normalized names): "रामकुमार"
+  finds "राम कुमार", "शन्कर" finds "शंकर".
+- REST API (FastAPI) with filtered and paginated search, family and document lookups,
+  text and image extraction, optional API key and upload limits.
+- Streamlit web app: extract, search and database tabs.
+- Docker image (API, web app and CLI; Tesseract Hindi built in), `docker compose` stack
+  with PostgreSQL, and a Hugging Face Spaces deployment workflow.
+- Reproducible benchmark suite on synthetic ledger pages:
+  `manuscript evaluate benchmark` reports NLP F1, OCR character error rate raw vs
+  preprocessed under eight scan conditions, query latency with and without indexes,
+  fuzzy search latency, OCR cache and parallel batch speedups.
+- Test suite (300+ tests, 97% coverage), GitHub Actions CI on Python 3.8–3.13 and
+  Windows, Tesseract integration tests, Docker smoke tests, Dependabot.
+- Settings from environment variables or `.env`, console or JSON logging.
+
+### Changed
+- Image preprocessing now flattens the page background before thresholding and removes
+  specks afterwards. On the synthetic benchmark the old pipeline (blur, adaptive
+  threshold) raised the character error rate of noisy pages from about 1% to over 90%;
+  the new one keeps every scan condition close to clean and fixes shadowed and
+  stained pages that raw OCR cannot read. See [docs/benchmarks](docs/benchmarks/README.md).
+- Foreign keys (`persons.document_id`, `rituals.person_id`, `rituals.document_id`) are
+  indexed, and the name index covers given name and surname. Every person search joins
+  the rituals table, so all searches got faster; older databases get the new indexes on
+  first start.
+- Fuzzy name search scores each distinct spelling once and fetches only the matching
+  people: about 5x faster on a database of 20,000 persons.
+- `manuscript evaluate queries` times the searches the app actually runs instead of
+  hand-written SQL.
+
+### Fixed
+- Names no longer run on into kinship words, and name lists ("X, Y व Z") are split
+  into separate persons.
+- Caste/place header lines are recognised on every line of a page, not only the first.
+- Months spelled "क्वार", "कुंवार", "भादों" and "असाढ" are recognised; a date line in these
+  months used to become a bogus person.
+- `query()` commits write statements and returns an empty list for them.
