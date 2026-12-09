@@ -8,54 +8,57 @@ An end-to-end OCR and NLP pipeline for digitizing handwritten Hindi manuscripts 
 
 ```
 Hindi-Manuscript-Digitization/
-│
-├── pipeline/
-│   ├── preprocessing.py     # 5-step OpenCV image preprocessing
-│   ├── ocr.py               # Google Vision OCR + hash-based cache
-│   ├── nlp.py               # 5-stage NLP pipeline (NER + relation extraction)
-│   └── database.py          # SQLite schema, write, index layer
-│
-├── batch_processor.py       # Process entire image folders end-to-end
-├── search.py                # CLI search interface for researchers
-├── evaluate.py              # Accuracy metrics (CER, F1) + query benchmarking
-├── augment.py               # Image augmentation for robustness testing
-├── tune_preprocessing.py    # Hyperparameter grid search for preprocessing
-├── create_ground_truth.py   # Helper: auto-generate ground truth JSON templates
-│
-├── ground_truth/            # Manually verified JSON annotation files (you create these)
-├── manuscripts.db           # SQLite output database (auto-generated)
-├── cache.db                 # Vision API response cache (auto-generated)
-├── processing_log.csv       # Batch processing audit trail (auto-generated)
-├── best_params.json         # Best preprocessing params from tuning (auto-generated)
-└── requirements.txt
+├── src/manuscript_digitizer/
+│   ├── preprocessing.py   # 5-step OpenCV image preprocessing
+│   ├── ocr.py             # Google Vision OCR + hash-based response cache
+│   ├── nlp.py             # 5-stage NLP pipeline (NER + relation extraction)
+│   ├── storage.py         # SQLite schema, writes, indexes
+│   ├── batch.py           # Folder-level parallel processing with resume
+│   ├── search.py          # Query functions + Excel/CSV export
+│   ├── evaluation.py      # Accuracy (F1) and latency benchmarks
+│   ├── tuning.py          # Grid search over preprocessing parameters
+│   ├── augmentation.py    # Image augmentation for robustness testing
+│   ├── ground_truth.py    # Pre-filled annotation templates
+│   ├── metrics.py         # CER, precision / recall / F1
+│   ├── config.py          # Settings from environment / .env
+│   ├── logging_config.py  # Console or JSON logging
+│   └── cli.py             # `manuscript` command-line interface
+├── notebooks/exploration/ # Original prototype notebooks
+├── ground_truth/          # Annotation format (TEMPLATE.json)
+├── data/                  # Runtime output: database, OCR cache, logs (git-ignored)
+├── pyproject.toml
+└── .env.example
 ```
 
 ---
 
 ## Setup
 
-### 1. Install dependencies
+Python 3.10 or newer is recommended (3.8 still runs, but Google's client libraries warn on it).
+
+### 1. Install
 
 ```bash
-pip install -r requirements.txt
+python -m venv .venv
+# Windows: .venv\Scripts\activate    Linux / Mac: source .venv/bin/activate
+pip install -e ".[dev]"
 ```
 
-### 2. Set up Google Cloud credentials
+This installs the package and the `manuscript` command. `python -m manuscript_digitizer` works too.
+
+### 2. Configure
 
 ```bash
-# Download your service account JSON from Google Cloud Console
-# Then set the environment variable:
-
-# Windows
-set GOOGLE_APPLICATION_CREDENTIALS=C:\path\to\your-credentials.json
-
-# Linux / Mac
-export GOOGLE_APPLICATION_CREDENTIALS=/path/to/your-credentials.json
+cp .env.example .env
 ```
+
+Set `MANUSCRIPT_GOOGLE_CREDENTIALS` (or the standard `GOOGLE_APPLICATION_CREDENTIALS`) to your
+service-account JSON key. Every other setting has a sensible default; run `manuscript config`
+to see the values in effect.
 
 You need two APIs enabled in Google Cloud Console:
 - **Cloud Vision API** — for OCR
-- **Cloud Natural Language API** — for entity recognition
+- **Cloud Natural Language API** — for entity recognition (optional; regex stages run without it)
 
 ---
 
@@ -95,7 +98,7 @@ Image File
   Confidence scoring (0.0–1.0), low-confidence records flagged
     │
     ▼
-[Stage 8] database.py
+[Stage 8] storage.py
   SQLite: documents, persons, rituals, locations tables
   Indexed on name, caste, place, date, family_id
 ```
@@ -104,95 +107,82 @@ Image File
 
 ## Usage
 
-### Process a single image
+```bash
+manuscript --help                 # all commands
+manuscript --log-level DEBUG ...  # more detail; add --json-logs for JSON lines
+```
+
+### Process a folder of images
+
+```bash
+manuscript process images/ --workers 4
+```
+
+Runs preprocessing → OCR → NLP → database for every image. Images already marked successful in
+the processing log are skipped, so an interrupted run can simply be restarted. If tuned
+preprocessing parameters were saved (see below) they are used automatically.
+
+Options: `--workers N`, `--no-cache`, `--no-preprocess`, `--params params.json`.
+
+### Use it from Python
 
 ```python
-from pipeline.ocr import detect_text
-from pipeline.nlp import run_nlp_pipeline
-from pipeline.database import write_records
+from manuscript_digitizer import detect_text, run_nlp_pipeline, write_records
 
 ocr_text = detect_text("path/to/image.jpg")
 records  = run_nlp_pipeline(ocr_text, file_name="image.jpg")
 write_records(records, file_name="image.jpg")
 ```
 
-### Process an entire folder (batch)
-
-```bash
-python batch_processor.py images/ --workers 4
-```
-
-Options:
-```
---workers N       Parallel Vision API workers (default: 4)
---no-cache        Disable OCR response cache
---no-preprocess   Skip image preprocessing
---credentials     Path to Google Cloud JSON key
---log             Custom path for processing log CSV
-```
-
 ### Search the database
 
 ```bash
-# Search by person name
-python search.py --name "राम कुमार"
-
-# Filter by caste
-python search.py --caste "राजपूत"
-
-# Filter by village/place
-python search.py --place "आगरा"
-
-# Date range (Gregorian years)
-python search.py --date-range 1900 1950
-
-# All members of a family
-python search.py --family-id F042
-
-# By relationship type
-python search.py --relation "पिता"
-
-# Records flagged as low-confidence (for human review)
-python search.py --flagged
-
-# Database summary statistics
-python search.py --stats
-
-# Export any search to Excel
-python search.py --name "राम" --export results.xlsx
+manuscript search --name "राम कुमार"
+manuscript search --caste "राजपूत"
+manuscript search --place "आगरा"
+manuscript search --years 1900 1950
+manuscript search --family F042
+manuscript search --relation "पिता"
+manuscript search --flagged                       # low-confidence records for review
+manuscript search --name "राम" --export results.xlsx   # or .csv
+manuscript stats
 ```
 
 ### Augment images for robustness testing
 
 ```bash
-python augment.py images/ augmented_images/ --variants 5
+manuscript augment images/ augmented/ --variants 5
 ```
 
-Generates variants per image: rotation (±2°, ±5°, ±10°), brightness, contrast, Gaussian noise, blur.
+Variants per image: rotation (±2°, ±5°, 10°), brightness, contrast, Gaussian noise, blur.
 
 ### Tune preprocessing hyperparameters
 
 ```bash
-python tune_preprocessing.py \
-  --ground-truth ground_truth/ \
-  --image-folder images/ \
-  --save
+manuscript tune --ground-truth ground_truth/ --images images/ --save
 ```
 
-Grid searches over: blur kernel size, adaptive threshold block size, threshold constant, deskew tolerance, Otsu vs adaptive. Saves best parameters to `best_params.json`.
+Grid-searches blur kernel, adaptive-threshold block size and constant, deskew tolerance and
+Otsu vs adaptive thresholding, scored by OCR character error rate. `--save` stores the best set
+for `manuscript process`.
 
-### Evaluate accuracy and benchmark queries
+### Evaluate accuracy and benchmark
 
 ```bash
-# Accuracy against ground truth
-python evaluate.py accuracy --ground-truth ground_truth/ --image-folder images/
+# Field-level precision / recall / F1 against ground truth (uses the stored ocr_text)
+manuscript evaluate accuracy --ground-truth ground_truth/
 
-# Query speed benchmark (before vs after indexing)
-python evaluate.py benchmark --runs 100
+# Re-run OCR on the images, raw vs preprocessed
+manuscript evaluate accuracy --ground-truth ground_truth/ --images images/ --compare
 
-# Both at once
-python evaluate.py all --ground-truth ground_truth/
+# Query latency without vs with indexes
+manuscript evaluate queries --runs 100
+
+# OCR latency without vs with the response cache
+manuscript evaluate inference --images images/
 ```
+
+Every evaluate command accepts `--output report.json` to save the full results.
 
 ---
 
@@ -202,17 +192,19 @@ Ground truth files are manually verified records used to measure accuracy. See t
 
 ### Quick start — auto-generate templates
 
-Instead of typing from scratch, run `create_ground_truth.py` on your images. It runs the pipeline, pre-fills a JSON with the pipeline's best guess, and you just **correct the mistakes**:
+Instead of typing from scratch, generate templates. The command runs the pipeline, pre-fills a JSON with its best guess, and you just **correct the mistakes**:
 
 ```bash
-# Single image
-python create_ground_truth.py image00015.jpg --output-dir ground_truth/
-
-# Entire folder (generates one JSON per image)
-python create_ground_truth.py images/ --output-dir ground_truth/ --batch
+manuscript ground-truth create image00015.jpg --output-dir ground_truth/
+manuscript ground-truth create images/ --output-dir ground_truth/   # whole folder
+manuscript ground-truth create images/ --no-ocr                      # empty templates
 ```
 
-Then open each JSON in any text editor, fix wrong fields, and save. That's it.
+Open each JSON, fix wrong fields, then remove the helper keys:
+
+```bash
+manuscript ground-truth clean ground_truth/*.json
+```
 
 ### Ground Truth Guide
 
@@ -270,7 +262,7 @@ Each file in `ground_truth/` corresponds to one manuscript image.
 
 ## Output Database Schema
 
-The pipeline writes to `manuscripts.db` (SQLite):
+The pipeline writes to `data/manuscripts.db` (SQLite):
 
 ```sql
 TABLE documents    -- one row per processed image
@@ -279,7 +271,7 @@ TABLE rituals      -- ritual dates linked to each person
 TABLE locations    -- normalized unique place names
 ```
 
-**Indexes** on: `persons.given_name`, `persons.caste`, `persons.place`, `persons.family_id`, `rituals.ritual_date_gregorian` — these produce the query speed improvement measured by `evaluate.py benchmark`.
+**Indexes** on: `persons.given_name`, `persons.caste`, `persons.place`, `persons.family_id`, `rituals.ritual_date_gregorian` — these produce the query speed improvement measured by `manuscript evaluate queries`.
 
 ---
 
@@ -308,7 +300,7 @@ Each person record contains:
 
 ## Performance Notes
 
-- **Caching:** The `cache.db` stores Vision API responses keyed by image MD5 hash. Re-processing the same images skips API calls entirely, significantly reducing latency on re-runs.
-- **Parallel OCR:** `batch_processor.py` uses `ThreadPoolExecutor` (default 4 workers) since Vision API calls are network I/O-bound. Increase `--workers` for faster batch processing on large datasets.
-- **Resume capability:** `processing_log.csv` tracks processed files. Re-running `batch_processor.py` skips already-successful images automatically.
+- **Caching:** `data/ocr_cache.db` stores Vision API responses keyed by image MD5 hash. Re-processing the same images skips API calls entirely, significantly reducing latency on re-runs.
+- **Parallel OCR:** `manuscript process` uses `ThreadPoolExecutor` (default 4 workers) since Vision API calls are network I/O-bound. Increase `--workers` for faster batch processing on large datasets.
+- **Resume capability:** `data/processing_log.csv` tracks processed files. Re-running `manuscript process` skips already-successful images automatically.
 - **Indexes:** Database indexes are built after bulk insert (faster writes), then queries run against indexed columns for fast retrieval.

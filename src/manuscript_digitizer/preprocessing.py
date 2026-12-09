@@ -9,9 +9,13 @@ Pipeline stages:
   4. Deskewing (Hough line transform)
   5. Border crop
 """
+import logging
+from typing import Optional
 
 import cv2
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 
 DEFAULT_PARAMS = {
@@ -78,6 +82,7 @@ def deskew(binary: np.ndarray, tolerance: float = 1.0) -> np.ndarray:
     angle = _compute_skew_angle(binary)
     if abs(angle) < tolerance:
         return binary
+    logger.debug("Deskewing by %.2f degrees", angle)
     h, w = binary.shape
     center = (w // 2, h // 2)
     M = cv2.getRotationMatrix2D(center, angle, 1.0)
@@ -95,7 +100,7 @@ def crop_borders(binary: np.ndarray, margin: int = 10) -> np.ndarray:
     return binary[m: h - m, m: w - m]
 
 
-def preprocess_image(image_path: str, params: dict = None) -> np.ndarray:
+def preprocess_image(image_path: str, params: Optional[dict] = None) -> np.ndarray:
     """
     Run the full 5-step preprocessing pipeline on a manuscript image.
     Returns a binary (black text on white background) numpy array.
@@ -112,8 +117,9 @@ def preprocess_image(image_path: str, params: dict = None) -> np.ndarray:
     return cropped
 
 
-def save_preprocessed(image_path: str, output_path: str, params: dict = None) -> str:
+def save_preprocessed(image_path: str, output_path: str, params: Optional[dict] = None) -> str:
     """Preprocess and save result to output_path. Returns output_path."""
     result = preprocess_image(image_path, params)
-    cv2.imwrite(output_path, result)
+    if not cv2.imwrite(output_path, result):
+        raise OSError(f"Could not write image: {output_path}")
     return output_path

@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=64", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "manuscript-digitizer"
+version = "0.1.0"
+description = "OCR + NLP pipeline that turns handwritten Hindi (Bahi) manuscripts into a searchable genealogical database."
+readme = "README.md"
+requires-python = ">=3.8"
+license = { text = "MIT" }
+authors = [{ name = "Ojhaji0" }]
+keywords = ["ocr", "nlp", "hindi", "devanagari", "manuscript", "digitization", "genealogy"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+    "Natural Language :: Hindi",
+    "Topic :: Scientific/Engineering :: Image Recognition",
+    "Topic :: Text Processing :: Linguistic",
+]
+dependencies = [
+    "numpy>=1.24",
+    "opencv-python-headless>=4.8",
+    "pandas>=2.0",
+    "openpyxl>=3.1",
+    "google-cloud-vision>=3.7",
+    "google-cloud-language>=2.13",
+    "pydantic>=2.5",
+    "pydantic-settings>=2.2",
+    "typer>=0.9",
+    "rich>=13.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.scripts]
+manuscript = "manuscript_digitizer.cli:app"
+
+[project.urls]
+Repository = "https://github.com/Ojhaji0/Hindi-Manuscript-Digitization"
+
+[tool.setuptools.packages.find]
+where = ["src"]

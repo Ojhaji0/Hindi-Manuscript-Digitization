@@ -1,4 +1,3 @@
-from __future__ import annotations
 """
 Data augmentation for Hindi manuscript images.
 
@@ -13,21 +12,19 @@ Augmentation techniques:
   3. Contrast        — aged paper vs fresh scan variation
   4. Gaussian noise  — scanner sensor noise
   5. Blur            — simulate out-of-focus scans
-
-Usage:
-    python augment.py <image_folder> <output_folder> [--variants 5]
-    python augment.py images/ augmented/ --variants 8
 """
+from __future__ import annotations
 
-import argparse
+import logging
 import os
-import random
-import sys
+from typing import List, Optional
 
 import cv2
 import numpy as np
 
-SUPPORTED = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp"}
+from .batch import list_images
+
+logger = logging.getLogger(__name__)
 
 AUG_CONFIGS = [
     {"name": "rot_2",    "rotation": 2,   "brightness": 0,  "contrast": 1.0, "noise_sigma": 0,  "blur_k": 0},
@@ -71,10 +68,10 @@ def _adjust_brightness_contrast(img: np.ndarray, brightness: int, contrast: floa
     return np.clip(result, 0, 255).astype(np.uint8)
 
 
-def _add_gaussian_noise(img: np.ndarray, sigma: float) -> np.ndarray:
+def _add_gaussian_noise(img: np.ndarray, sigma: float, rng: np.random.Generator) -> np.ndarray:
     if sigma <= 0:
         return img
-    noise = np.random.normal(0, sigma, img.shape).astype(np.float32)
+    noise = rng.normal(0, sigma, img.shape).astype(np.float32)
     noisy = img.astype(np.float32) + noise
     return np.clip(noisy, 0, 255).astype(np.uint8)
 
@@ -86,13 +83,14 @@ def _blur(img: np.ndarray, kernel_size: int) -> np.ndarray:
     return cv2.GaussianBlur(img, (k, k), 0)
 
 
-def augment_image(img: np.ndarray, config: dict) -> np.ndarray:
+def augment_image(img: np.ndarray, config: dict, rng: Optional[np.random.Generator] = None) -> np.ndarray:
     """Apply one augmentation config to an image."""
+    rng = rng or np.random.default_rng()
     result = _rotate(img, config.get("rotation", 0))
     result = _adjust_brightness_contrast(
         result, config.get("brightness", 0), config.get("contrast", 1.0)
     )
-    result = _add_gaussian_noise(result, config.get("noise_sigma", 0))
+    result = _add_gaussian_noise(result, config.get("noise_sigma", 0), rng)
     result = _blur(result, config.get("blur_k", 0))
     return result
 
@@ -108,52 +106,39 @@ def augment_folder(
     seed: int = 42,
 ) -> int:
     """
-    Generate up to max_variants augmented copies of each image in input_folder.
-    Saves results to output_folder. Returns total images generated.
+    Generate up to ``max_variants`` augmented copies of each image in ``input_folder``.
+    Saves results to ``output_folder``. Returns the number of images written.
     """
-    random.seed(seed)
-    np.random.seed(seed)
-
+    rng = np.random.default_rng(seed)
     os.makedirs(output_folder, exist_ok=True)
 
-    images = [
-        f for f in os.listdir(input_folder)
-        if os.path.splitext(f)[1].lower() in SUPPORTED
-    ]
+    images = list_images(input_folder)
     if not images:
-        print(f"No supported images found in {input_folder}")
+        logger.warning("No supported images found in %s", input_folder)
         return 0
 
-    configs_to_use = AUG_CONFIGS[:max_variants]
-    total_generated = 0
-
-    for fname in sorted(images):
-        src = os.path.join(input_folder, fname)
+    configs = AUG_CONFIGS[:max_variants]
+    total = 0
+    for src in images:
         img = cv2.imread(src)
         if img is None:
-            print(f"  Cannot read {fname}, skipping.")
+            logger.warning("Cannot read %s, skipping", src)
             continue
-
-        base, ext = os.path.splitext(fname)
-
-        for cfg in configs_to_use:
-            aug = augment_image(img, cfg)
-            out_name = f"{base}_aug_{cfg['name']}{ext}"
-            out_path = os.path.join(output_folder, out_name)
-            cv2.imwrite(out_path, aug)
-            total_generated += 1
-
-        print(f"  {fname} → {len(configs_to_use)} variants")
-
-    print(f"\nGenerated {total_generated} augmented images in {output_folder}")
-    return total_generated
+        base, ext = os.path.splitext(os.path.basename(src))
+        for cfg in configs:
+            out_path = os.path.join(output_folder, f"{base}_aug_{cfg['name']}{ext}")
+            cv2.imwrite(out_path, augment_image(img, cfg, rng))
+            total += 1
+        logger.info("%s -> %d variants", os.path.basename(src), len(configs))
+    return total
 
 
 def augment_single(
     image_path: str,
     output_folder: str,
     max_variants: int = 5,
-) -> list[str]:
+    seed: int = 42,
+) -> List[str]:
     """Augment a single image. Returns list of output paths."""
     os.makedirs(output_folder, exist_ok=True)
     img = cv2.imread(image_path)
@@ -162,44 +147,13 @@ def augment_single(
 
     base = os.path.splitext(os.path.basename(image_path))[0]
     ext = os.path.splitext(image_path)[1]
-    configs_to_use = AUG_CONFIGS[:max_variants]
+    rng = np.random.default_rng(seed)
     paths = []
 
-    for cfg in configs_to_use:
-        aug = augment_image(img, cfg)
+    for cfg in AUG_CONFIGS[:max_variants]:
+        aug = augment_image(img, cfg, rng)
         out_path = os.path.join(output_folder, f"{base}_aug_{cfg['name']}{ext}")
         cv2.imwrite(out_path, aug)
         paths.append(out_path)
 
     return paths
-
-
-# ---------------------------------------------------------------------------
-# CLI
-# ---------------------------------------------------------------------------
-
-def main():
-    parser = argparse.ArgumentParser(
-        description="Generate augmented variants of manuscript images for robustness testing."
-    )
-    parser.add_argument("image_folder", help="Folder containing original images")
-    parser.add_argument("output_folder", help="Folder to save augmented images")
-    parser.add_argument("--variants", type=int, default=5,
-                        help=f"Augmentation variants per image (1-{len(AUG_CONFIGS)}, default 5)")
-    parser.add_argument("--seed", type=int, default=42, help="Random seed")
-    args = parser.parse_args()
-
-    if not os.path.isdir(args.image_folder):
-        print(f"Error: '{args.image_folder}' is not a directory.")
-        sys.exit(1)
-
-    n = min(args.variants, len(AUG_CONFIGS))
-    print(f"Augmenting images from {args.image_folder}")
-    print(f"Variants per image: {n}")
-    print(f"Output: {args.output_folder}\n")
-
-    augment_folder(args.image_folder, args.output_folder, max_variants=n, seed=args.seed)
-
-
-if __name__ == "__main__":
-    main()

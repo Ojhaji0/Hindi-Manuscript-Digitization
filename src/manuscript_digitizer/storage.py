@@ -8,16 +8,28 @@ Schema:
   locations  – normalized unique place names
 
 Indexes are built after bulk insert for maximum write speed,
-then queried via search.py.
+then queried through the search module.
 """
 from __future__ import annotations
 
-import os
+import logging
 import sqlite3
 import time
-from typing import Iterable
+from typing import List, Optional
 
-DB_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "manuscripts.db")
+from .config import get_settings
+
+logger = logging.getLogger(__name__)
+
+INDEX_NAMES = [
+    "idx_persons_name", "idx_persons_caste", "idx_persons_place",
+    "idx_persons_family", "idx_persons_flagged",
+    "idx_rituals_date", "idx_rituals_family", "idx_locations_name",
+]
+
+
+def default_db_path() -> str:
+    return str(get_settings().db_path)
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS documents (
@@ -77,24 +89,34 @@ CREATE INDEX IF NOT EXISTS idx_locations_name  ON locations(normalized_name);
 """
 
 
-def _connect(db_path: str = DB_PATH) -> sqlite3.Connection:
-    conn = sqlite3.connect(db_path)
+def _connect(db_path: Optional[str] = None) -> sqlite3.Connection:
+    # Batch processing writes from several threads; wait for locks instead of failing.
+    conn = sqlite3.connect(db_path or default_db_path(), timeout=30)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
     return conn
 
 
-def init_db(db_path: str = DB_PATH) -> None:
+def init_db(db_path: Optional[str] = None) -> None:
     conn = _connect(db_path)
     conn.executescript(_DDL)
     conn.commit()
     conn.close()
 
 
-def build_indexes(db_path: str = DB_PATH) -> None:
+def build_indexes(db_path: Optional[str] = None) -> None:
     conn = _connect(db_path)
     conn.executescript(_INDEXES)
+    conn.commit()
+    conn.close()
+    logger.debug("Database indexes built")
+
+
+def drop_indexes(db_path: Optional[str] = None) -> None:
+    conn = _connect(db_path)
+    for name in INDEX_NAMES:
+        conn.execute(f"DROP INDEX IF EXISTS {name}")
     conn.commit()
     conn.close()
 
@@ -110,11 +132,11 @@ def _upsert_location(conn: sqlite3.Connection, place: str) -> None:
 
 
 def write_records(
-    records: list[dict],
+    records: List[dict],
     file_name: str,
     bahi_number: str = "",
     folio_number: str = "",
-    db_path: str = DB_PATH,
+    db_path: Optional[str] = None,
 ) -> int:
     """
     Insert extracted records for one image into the database.
@@ -178,14 +200,15 @@ def write_records(
 
     conn.commit()
     conn.close()
+    logger.debug("Stored %d records for %s (document_id=%s)", len(records), file_name, doc_id)
     return doc_id
 
 
 def query(
     sql: str,
     params: tuple = (),
-    db_path: str = DB_PATH,
-) -> list[dict]:
+    db_path: Optional[str] = None,
+) -> List[dict]:
     conn = _connect(db_path)
     rows = conn.execute(sql, params).fetchall()
     conn.close()

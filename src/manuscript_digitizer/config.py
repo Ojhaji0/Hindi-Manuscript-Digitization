@@ -1,0 +1,81 @@
+"""
+Application settings.
+
+Every value can be overridden with an environment variable prefixed with
+``MANUSCRIPT_`` (for example ``MANUSCRIPT_WORKERS=8``) or through a ``.env``
+file in the working directory. See ``.env.example`` for the full list.
+"""
+import os
+from functools import lru_cache
+from pathlib import Path
+from typing import Optional
+
+from pydantic import AliasChoices, Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+SUPPORTED_IMAGE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp"})
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="MANUSCRIPT_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # Storage locations
+    data_dir: Path = Path("data")
+    db_path: Optional[Path] = None
+    cache_db_path: Optional[Path] = None
+    processing_log_path: Optional[Path] = None
+    best_params_path: Optional[Path] = None
+
+    # Google Cloud
+    google_credentials: Optional[Path] = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "MANUSCRIPT_GOOGLE_CREDENTIALS", "GOOGLE_APPLICATION_CREDENTIALS"
+        ),
+    )
+
+    # Pipeline behaviour
+    workers: int = Field(default=4, ge=1, le=64)
+    use_cache: bool = True
+    use_preprocessing: bool = True
+    confidence_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
+
+    # Logging
+    log_level: str = "INFO"
+    log_json: bool = False
+
+    def model_post_init(self, __context) -> None:
+        defaults = {
+            "db_path": "manuscripts.db",
+            "cache_db_path": "ocr_cache.db",
+            "processing_log_path": "processing_log.csv",
+            "best_params_path": "best_params.json",
+        }
+        for attr, file_name in defaults.items():
+            if getattr(self, attr) is None:
+                setattr(self, attr, self.data_dir / file_name)
+
+        # Google client libraries read credentials from this variable.
+        if self.google_credentials and not os.getenv("GOOGLE_APPLICATION_CREDENTIALS"):
+            os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = str(self.google_credentials)
+
+    def ensure_data_dir(self) -> None:
+        for path in (self.db_path, self.cache_db_path, self.processing_log_path,
+                     self.best_params_path):
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+
+    @property
+    def has_google_credentials(self) -> bool:
+        return bool(os.getenv("GOOGLE_APPLICATION_CREDENTIALS"))
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    settings = Settings()
+    settings.ensure_data_dir()
+    return settings
