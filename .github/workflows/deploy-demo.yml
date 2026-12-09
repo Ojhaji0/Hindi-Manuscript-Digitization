@@ -1,0 +1,75 @@
+# Deploys the Streamlit app to a Hugging Face Space (Docker SDK).
+#
+# One-time setup in the GitHub repository settings:
+#   Secrets   HF_TOKEN  a Hugging Face access token with write permission
+#   Variables HF_SPACE  the Space id, e.g. your-hf-user/hindi-manuscript-digitizer
+# The job is skipped until HF_SPACE is set. The Space is created if it is missing.
+name: Deploy demo
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-demo
+  cancel-in-progress: false
+
+jobs:
+  huggingface:
+    name: Hugging Face Space
+    if: vars.HF_SPACE != ''
+    runs-on: ubuntu-latest
+    environment:
+      name: demo
+      url: https://huggingface.co/spaces/${{ vars.HF_SPACE }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Assemble the Space
+        run: |
+          mkdir space
+          cp -r Dockerfile .dockerignore pyproject.toml src docker space/
+          # The Space's README holds its settings (title, SDK, port).
+          cp deploy/huggingface/README.md space/README.md
+          # A Space cannot pass arguments to the container, so the
+          # web-app settings go into the image.
+          cat >> space/Dockerfile <<'EOF'
+
+          # Hugging Face Space: the web app on the Space's port, with sample data.
+          ENV MANUSCRIPT_SERVICE=ui \
+              PORT=7860 \
+              MANUSCRIPT_DEMO_DATA=true \
+              STREAMLIT_SERVER_ENABLE_XSRF_PROTECTION=false
+          EXPOSE 7860
+          EOF
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "huggingface_hub>=0.30"
+
+      - name: Upload
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE: ${{ vars.HF_SPACE }}
+        run: |
+          python - <<'EOF'
+          import os
+          from huggingface_hub import HfApi
+
+          api = HfApi(token=os.environ["HF_TOKEN"])
+          space = os.environ["HF_SPACE"]
+          api.create_repo(space, repo_type="space", space_sdk="docker", exist_ok=True)
+          api.upload_folder(
+              repo_id=space,
+              repo_type="space",
+              folder_path="space",
+              delete_patterns=["*"],  # the Space mirrors this commit exactly
+              commit_message=f"Deploy {os.environ['GITHUB_SHA'][:7]} from GitHub",
+          )
+          print(f"Deployed to https://huggingface.co/spaces/{space}")
+          EOF

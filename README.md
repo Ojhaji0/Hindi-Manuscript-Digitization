@@ -1,6 +1,7 @@
 # Hindi Manuscript Digitization
 
 [![CI](https://github.com/Ojhaji0/Hindi-Manuscript-Digitization/actions/workflows/ci.yml/badge.svg)](https://github.com/Ojhaji0/Hindi-Manuscript-Digitization/actions/workflows/ci.yml)
+[![Docker](https://github.com/Ojhaji0/Hindi-Manuscript-Digitization/actions/workflows/docker.yml/badge.svg)](https://github.com/Ojhaji0/Hindi-Manuscript-Digitization/actions/workflows/docker.yml)
 [![codecov](https://codecov.io/gh/Ojhaji0/Hindi-Manuscript-Digitization/graph/badge.svg)](https://codecov.io/gh/Ojhaji0/Hindi-Manuscript-Digitization)
 ![Python](https://img.shields.io/badge/python-3.8%20%7C%203.10%20%7C%203.12%20%7C%203.13-blue)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
@@ -10,6 +11,8 @@ An end-to-end OCR and NLP pipeline for digitizing handwritten Hindi manuscripts 
 
 The records can be searched from the command line, a REST API (FastAPI) or a web app (Streamlit),
 with spelling-tolerant name search that matches "रामकुमार" to "राम कुमार" and "शन्कर" to "शंकर".
+One Docker image runs the API, the web app and the CLI, with Tesseract's Hindi model built in;
+`docker compose up` adds PostgreSQL.
 
 ---
 
@@ -42,6 +45,7 @@ Hindi-Manuscript-Digitization/
 │   ├── fuzzy.py           # Devanagari spelling-tolerant name matching (RapidFuzz)
 │   ├── api/               # FastAPI service: search and extraction endpoints
 │   ├── ui/app.py          # Streamlit web app
+│   ├── demo.py            # Synthetic sample pages for demos
 │   ├── evaluation.py      # Accuracy (F1) and latency benchmarks
 │   ├── tuning.py          # Grid search over preprocessing parameters
 │   ├── augmentation.py    # Image augmentation for robustness testing
@@ -53,12 +57,42 @@ Hindi-Manuscript-Digitization/
 ├── tests/
 │   ├── unit/              # Fast tests, no network: OCR engines are faked
 │   └── integration/       # Real Tesseract OCR on rendered Hindi pages
-├── .github/workflows/     # CI: lint, tests on 5 Python/OS combinations, OCR integration
+├── .github/workflows/     # CI, Docker build + publish, demo deployment
+├── docker/                # Container entrypoint and health check
+├── deploy/huggingface/    # Hugging Face Space card for the hosted demo
+├── Dockerfile             # Multi-stage image: API, web app and CLI
+├── docker-compose.yml     # PostgreSQL + API + web app
 ├── notebooks/exploration/ # Original prototype notebooks
 ├── ground_truth/          # Annotation format (TEMPLATE.json)
 ├── data/                  # Runtime output: database, OCR cache, logs (git-ignored)
 ├── pyproject.toml
 └── .env.example
+```
+
+---
+
+## Quick Start with Docker
+
+```bash
+docker compose up --build
+```
+
+| | |
+|---|---|
+| Web app | http://localhost:8501 |
+| API docs | http://localhost:8000/docs |
+
+This starts PostgreSQL, the REST API and the Streamlit app, and loads three synthetic
+sample pages so search has something to find. OCR uses Tesseract with the Hindi model, so no
+cloud account is needed. Set `MANUSCRIPT_DEMO_DATA=false` to start with an empty database.
+
+The image also works on its own, with a SQLite file in the `/app/data` volume:
+
+```bash
+docker build -t manuscript-digitizer .
+docker run -p 8000:8000 -v manuscripts:/app/data manuscript-digitizer                # API
+docker run -p 8501:8501 -v manuscripts:/app/data -e MANUSCRIPT_SERVICE=ui manuscript-digitizer
+docker run -v manuscripts:/app/data -v "$PWD/images:/images" manuscript-digitizer     process /images --backend tesseract                                              # any CLI command
 ```
 
 ---
@@ -241,6 +275,7 @@ OCR set-up problems return 503 and OCR engine failures 502, with the reason in `
 ### Web app
 
 ```bash
+manuscript demo                   # optional: load three synthetic sample pages
 manuscript ui                     # http://localhost:8501
 ```
 
@@ -458,4 +493,35 @@ pytest -m integration               # real Tesseract OCR (skipped if it is not i
 | Tests | unit tests with coverage on Python 3.8, 3.10, 3.12, 3.13 (Ubuntu) and 3.12 (Windows); coverage must stay above 85% |
 | OCR integration | installs Tesseract with Hindi data and runs the integration tests |
 
-Dependabot opens monthly update PRs for Python packages and GitHub Actions.
+[`.github/workflows/docker.yml`](.github/workflows/docker.yml) builds the image, starts the API and
+the web app from it and checks them over HTTP (health, stats, a misspelled-name search). Pushes to
+`main` and version tags publish the image to the GitHub Container Registry as
+`ghcr.io/ojhaji0/manuscript-digitizer`.
+
+Dependabot opens monthly update PRs for Python packages, GitHub Actions and the Docker base image.
+
+---
+
+## Deployment
+
+### Hosted demo on Hugging Face Spaces
+
+[`.github/workflows/deploy-demo.yml`](.github/workflows/deploy-demo.yml) publishes the web app
+to a Hugging Face Space (Docker SDK, free CPU tier) on every version tag, or on demand from the
+Actions tab. One-time setup:
+
+1. Create a Hugging Face access token with **write** permission.
+2. In the GitHub repository, add it under *Settings → Secrets and variables → Actions* as the
+   secret `HF_TOKEN`, and add a variable `HF_SPACE` with the Space id, such as
+   `your-hf-user/hindi-manuscript-digitizer`. The Space is created on the first run.
+3. Run the **Deploy demo** workflow.
+
+The Space builds the same Dockerfile, serves the web app on port 7860 and loads the sample
+pages at start-up. Its disk is not persistent: saved records disappear when the Space restarts.
+
+### Your own server
+
+Copy `.env.example` to `.env`, set `POSTGRES_PASSWORD` and `MANUSCRIPT_API_KEY`, and run
+`docker compose up -d`. Put a reverse proxy with TLS (Caddy, nginx) in front of ports 8000
+and 8501. Every container has a health check, logs are JSON lines, and the database is
+created and indexed on first start.
