@@ -9,12 +9,17 @@ file in the working directory. See ``.env.example`` for the full list.
 import os
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Literal, Optional
+from typing import Any, Literal, Optional, cast
 
 from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 SUPPORTED_IMAGE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp"})
+
+
+# Placeholder for a path that model_post_init derives from data_dir. Typed as a
+# Path because no Settings object ever exposes it as None.
+_DERIVED = cast(Path, None)
 
 
 class Settings(BaseSettings):
@@ -28,10 +33,10 @@ class Settings(BaseSettings):
     # Storage locations. Paths left unset are derived from data_dir after loading,
     # so every path below is a real Path once a Settings object exists.
     data_dir: Path = Path("data")
-    db_path: Path = Field(default=None, validate_default=False)
-    cache_db_path: Path = Field(default=None, validate_default=False)
-    processing_log_path: Path = Field(default=None, validate_default=False)
-    best_params_path: Path = Field(default=None, validate_default=False)
+    db_path: Path = Field(default=_DERIVED, validate_default=False)
+    cache_db_path: Path = Field(default=_DERIVED, validate_default=False)
+    processing_log_path: Path = Field(default=_DERIVED, validate_default=False)
+    best_params_path: Path = Field(default=_DERIVED, validate_default=False)
 
     # Google Cloud
     google_credentials: Optional[Path] = Field(
