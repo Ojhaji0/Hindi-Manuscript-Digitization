@@ -14,6 +14,12 @@ All notable changes to this project are documented here. The format follows
   under each extraction, served at `/families/{family_id}/tree` and
   `/documents/{id}/tree`, and printed by `manuscript tree` as text, JSON or
   Graphviz DOT.
+- Roman-script name search. A fuzzy query with Latin letters ("Hari Singh",
+  "shyaam", "Balwant") is matched by sound: `transliteration.py` romanizes
+  Devanagari names with Hindi schwa deletion (राम → ram, कमला → kamla) and
+  reduces both spellings to a phonetic key. Works in the web app, the
+  `/persons/fuzzy` endpoint and `manuscript search --fuzzy`; the web app's
+  results also show each name in Roman script.
 
 ## [1.1.0] - 2026-12-09
 

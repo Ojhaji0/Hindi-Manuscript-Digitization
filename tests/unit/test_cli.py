@@ -149,6 +149,11 @@ class TestSearch:
     def test_fuzzy_threshold(self, run, filled_db):
         assert "No results" in run("search", "--fuzzy", "रम", "--threshold", 100).output
 
+    def test_fuzzy_in_roman_script(self, run, filled_db):
+        result = run("search", "--fuzzy", "Shyam")
+        assert result.exit_code == 0, result.output
+        assert "श्याम" in result.output
+
     def test_stats(self, run, filled_db):
         result = run("stats")
         assert result.exit_code == 0

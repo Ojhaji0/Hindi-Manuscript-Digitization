@@ -101,6 +101,13 @@ def test_search_and_database_tabs(isolated_settings):
     assert list(results["given_name"]) == ["राम"]
     assert results["score"].iloc[0] == 100
 
+    at.text_input[0].input("Ram Kumar")
+    button(at, "Search").click().run()
+    assert not at.exception
+    results = at.dataframe[0].value
+    assert list(results["given_name"]) == ["राम"]
+    assert list(results["name_roman"]) == ["ram kumar"]
+
     at.text_input[0].input("")
     at.text_input[2].input("ग्वालियर")  # place
     button(at, "Search").click().run()

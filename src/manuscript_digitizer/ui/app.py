@@ -25,6 +25,7 @@ from manuscript_digitizer.exceptions import ManuscriptError
 from manuscript_digitizer.models import PersonRecord
 from manuscript_digitizer.nlp import run_nlp_pipeline
 from manuscript_digitizer.ocr import BACKENDS, get_backend
+from manuscript_digitizer.transliteration import romanize
 
 # Columns shown for extracted and stored records, in this order.
 RECORD_COLUMNS = [
@@ -41,7 +42,16 @@ RECORD_COLUMNS = [
     "confidence",
     "flagged",
 ]
-SEARCH_COLUMNS = ["score", *RECORD_COLUMNS, "file_name", "bahi_number", "folio_number"]
+SEARCH_COLUMNS = [
+    "score",
+    "given_name",
+    "surname",
+    "name_roman",
+    *RECORD_COLUMNS[2:],
+    "file_name",
+    "bahi_number",
+    "folio_number",
+]
 
 
 def _table(rows: List[dict], columns: List[str]) -> pd.DataFrame:
@@ -183,7 +193,10 @@ def search_tab() -> None:
     st.subheader("Search the database")
     with st.form("search"):
         name = st.text_input(
-            "Name", placeholder="राम कुमार", help="Spelling-tolerant: रामकुमार finds राम कुमार."
+            "Name",
+            placeholder="राम कुमार or Ram Kumar",
+            help="Spelling-tolerant: रामकुमार finds राम कुमार. "
+            "Roman script is matched by sound: Hari Singh finds हरि सिंह.",
         )
         threshold = st.slider("Name match threshold", 50, 100, 75)
         cols = st.columns(3)
@@ -217,6 +230,8 @@ def search_tab() -> None:
         st.info("No matching records.")
         return
     st.caption(f"{len(rows)} result(s)")
+    for row in rows:
+        row["name_roman"] = romanize(f"{row.get('given_name') or ''} {row.get('surname') or ''}")
     df = _table(rows, SEARCH_COLUMNS)
     st.dataframe(df, hide_index=True)
     st.download_button(

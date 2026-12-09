@@ -304,6 +304,18 @@ class TestFuzzySearch:
     def test_no_match(self, db):
         assert search.fuzzy_search("xyz", db_path=db)[0] == []
 
+    def test_roman_script(self, tmp_path):
+        path = str(tmp_path / "r.db")
+        storage.write_records(
+            [person("हरि", surname="सिंह"), person("मोहन", surname="सिंह"), person("श्याम")],
+            file_name="a.jpg",
+            db_path=path,
+        )
+        rows, _ = search.fuzzy_search("Hari Singh", db_path=path)
+        assert [(r["given_name"], r["score"]) for r in rows] == [("हरि", 100)]
+        rows, _ = search.fuzzy_search("shyaam", db_path=path)
+        assert [r["given_name"] for r in rows] == ["श्याम"]
+
 
 class TestLookups:
     def test_get_person(self, db):
