@@ -19,18 +19,11 @@ import streamlit as st
 from manuscript_digitizer import __version__, search, storage
 from manuscript_digitizer.batch import extract_from_image
 from manuscript_digitizer.config import SUPPORTED_IMAGE_EXTENSIONS, get_settings
+from manuscript_digitizer.demo import SAMPLE_TEXT
 from manuscript_digitizer.exceptions import ManuscriptError
 from manuscript_digitizer.models import PersonRecord
 from manuscript_digitizer.nlp import run_nlp_pipeline
 from manuscript_digitizer.ocr import BACKENDS, get_backend
-
-SAMPLE_TEXT = """बही खंगार की नम्बर 12
-ठाकुर (राठौर) वासी ग्वालियर के
-प्रा0 हरि सिंह बेटा मोहन सिंह पोता गोपाल सिंह
-सीता देवी स्त्री हरि सिंह
-मिती चैत सुदी 5 सम्बत 2001
-जात राजपूत तोमर वासी आगरा
-प्रा0 राम कुमार के भाई श्याम लाल व विजय"""
 
 # Columns shown for extracted and stored records, in this order.
 RECORD_COLUMNS = [

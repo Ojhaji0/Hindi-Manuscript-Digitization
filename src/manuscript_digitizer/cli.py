@@ -299,6 +299,7 @@ def serve(
 
 @app.command()
 def ui(
+    host: str = typer.Option("localhost", help="Interface to bind; 0.0.0.0 for all."),
     port: int = typer.Option(8501, min=1, max=65535),
 ) -> None:
     """Open the Streamlit web app. Needs the 'ui' extra."""
@@ -308,13 +309,26 @@ def ui(
     if importlib.util.find_spec("streamlit") is None:
         _fail(r'The web app needs extra packages: pip install "manuscript-digitizer\[ui]"')
     app_path = Path(__file__).with_name("ui") / "app.py"
-    command = [sys.executable, "-m", "streamlit", "run", str(app_path), "--server.port", str(port)]
+    command = [
+        sys.executable, "-m", "streamlit", "run", str(app_path),
+        "--server.address", host, "--server.port", str(port),
+    ]  # fmt: skip
     raise typer.Exit(subprocess.call(command))
 
 
 # ---------------------------------------------------------------------------
 # Data tools
 # ---------------------------------------------------------------------------
+
+
+@app.command()
+def demo() -> None:
+    """Load a few synthetic sample pages into the database, to try search and the web app."""
+    from .demo import SAMPLE_PAGES, load_demo_data
+
+    doc_ids = load_demo_data()
+    console.print(f"Loaded {len(doc_ids)} sample pages: {', '.join(SAMPLE_PAGES)}")
+    console.print("Try: [cyan]manuscript search --fuzzy रामकुमार[/]")
 
 
 @app.command()

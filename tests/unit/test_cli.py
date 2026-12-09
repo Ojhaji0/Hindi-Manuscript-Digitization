@@ -264,7 +264,24 @@ class TestWebCommands:
         (cmd,) = calls
         assert cmd[1:4] == ["-m", "streamlit", "run"]
         assert cmd[4].endswith("app.py")
-        assert cmd[-1] == "8600"
+        assert cmd[-4:] == ["--server.address", "localhost", "--server.port", "8600"]
+
+    def test_ui_can_listen_on_all_interfaces(self, run, monkeypatch):
+        pytest.importorskip("streamlit")
+        calls = []
+        monkeypatch.setattr("subprocess.call", lambda cmd: calls.append(cmd) or 0)
+        assert run("ui", "--host", "0.0.0.0").exit_code == 0
+        assert calls[0][-4:-2] == ["--server.address", "0.0.0.0"]
+
+
+def test_demo_loads_the_sample_pages(run):
+    result = run("demo")
+    assert result.exit_code == 0, result.output
+    assert "Loaded 3 sample pages" in result.output
+
+    result = run("search", "--fuzzy", "रामकुमार")
+    assert result.exit_code == 0, result.output
+    assert "राम" in result.output
 
     def test_ui_without_extra(self, run, monkeypatch):
         monkeypatch.setattr("importlib.util.find_spec", lambda name: None)
