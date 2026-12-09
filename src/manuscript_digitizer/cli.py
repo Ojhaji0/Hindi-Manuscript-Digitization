@@ -213,7 +213,7 @@ def search(
     years: Optional[Tuple[int, int]] = typer.Option(
         None, "--years", help="Gregorian year range, e.g. --years 1900 1950."
     ),
-    family: Optional[str] = typer.Option(None, "--family", help="Family id, e.g. F042."),
+    family: Optional[str] = typer.Option(None, "--family", help="Family id, e.g. D12-F003."),
     relation: Optional[str] = typer.Option(None, "--relation", help="Relation, e.g. पिता."),
     flagged: bool = typer.Option(
         False, "--flagged", help="Low-confidence records that need review."

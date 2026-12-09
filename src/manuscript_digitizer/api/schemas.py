@@ -41,7 +41,7 @@ class Person(BaseModel):
                 "caste": "राजपूत",
                 "subcaste": "तोमर",
                 "place": "आगरा",
-                "family_id": "F003",
+                "family_id": "D12-F003",
                 "confidence": 0.85,
                 "flagged": False,
                 "ritual_date_gregorian": "1945-03-15",
@@ -111,6 +111,7 @@ class ExtractedRecord(BaseModel):
     ritual_date_text: str = ""
     ritual_date_gregorian: str = ""
     whose_ritual: str = ""
+    # Numbered per page; once stored it becomes "D<document_id>-<family_id>".
     family_id: str = ""
     bahi_number: str = ""
     folio_number: str = ""

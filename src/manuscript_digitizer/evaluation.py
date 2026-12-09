@@ -233,16 +233,18 @@ def evaluate_accuracy(
 # ritual join, pagination and total count).
 def _benchmark_queries(db_path: str) -> List[Tuple[str, Callable[[], Any]]]:
     from . import search
+    from .storage import global_family_id
 
     def persons(**filters: Any) -> Callable[[], Any]:
         return lambda: search.find_persons(search.PersonFilters(**filters), db_path=db_path)
 
     first_doc = search.list_documents(limit=1, db_path=db_path)[0]
     doc_id = first_doc[0]["id"] if first_doc else 1
+    family = global_family_id(doc_id, "F001")
     return [
         ("Name contains", persons(name="राम")),
         ("Caste + place", persons(caste="राजपूत", place="आगरा")),
-        ("Family lookup", lambda: search.search_by_family("F003", db_path=db_path)),
+        ("Family lookup", lambda: search.search_by_family(family, db_path=db_path)),
         ("Rituals in one year", persons(year_from=1945, year_to=1945)),
         ("Review queue", persons(flagged=True)),
         ("Document with persons", lambda: search.get_document(doc_id, db_path=db_path)),

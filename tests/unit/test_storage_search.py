@@ -102,6 +102,42 @@ class TestStorage:
         )
         assert rows == [{"name": "idx_persons_document"}]
 
+    def test_family_ids_are_unique_across_pages(self, db):
+        # Every page numbers its families from F001, so two pages share "F001".
+        doc2 = storage.write_records(
+            [person("मोहन"), person("सोहन", family_id="")], file_name="image00002.jpg", db_path=db
+        )
+        page1 = sorted(r["given_name"] for r in search.search_by_family("D1-F001", db)[0])
+        page2 = [r["given_name"] for r in search.search_by_family(f"D{doc2}-F001", db)[0]]
+        assert page1 == ["??", "राम", "श्याम"]
+        assert page2 == ["मोहन"]
+        assert search.search_by_family("F001", db)[0] == []
+        (no_family,) = storage.query(
+            "SELECT family_id FROM persons WHERE given_name = 'सोहन'", db_path=db
+        )
+        assert no_family["family_id"] == ""
+
+    def test_rituals_carry_the_stored_family_id(self, db):
+        rows = storage.query("SELECT DISTINCT family_id FROM rituals", db_path=db)
+        assert rows == [{"family_id": "D1-F001"}]
+
+    def test_reprocessing_keeps_the_family_id(self, db):
+        storage.write_records([person("राम")], file_name="image00001.jpg", db_path=db)
+        assert [r["given_name"] for r in search.search_by_family("D1-F001", db)[0]] == ["राम"]
+
+    def test_old_page_local_family_ids_are_migrated(self, db):
+        # Version 1.0.0 stored the NLP's per-page ids as they were.
+        storage.query("UPDATE persons SET family_id = substr(family_id, 4)", db_path=db)
+        storage.query("UPDATE rituals SET family_id = substr(family_id, 4)", db_path=db)
+        assert search.search_by_family("D1-F002", db)[0] == []
+
+        for _ in range(2):  # a new process each time; the second run changes nothing
+            storage.dispose_engines()
+            storage.init_db(db)
+            assert [r["given_name"] for r in search.search_by_family("D1-F002", db)[0]] == ["सीता"]
+        rituals = storage.query("SELECT DISTINCT family_id FROM rituals", db_path=db)
+        assert rituals == [{"family_id": "D1-F001"}]
+
     def test_default_path_comes_from_settings(self, isolated_settings):
         assert storage.default_db_path() == str(isolated_settings.db_path)
 
@@ -126,7 +162,7 @@ class TestSearch:
         assert self.names(search.search_by_date_range(1900, 2000, db)) == ["राम", "श्याम"]
 
     def test_by_family(self, db):
-        assert self.names(search.search_by_family("F002", db)) == ["सीता"]
+        assert self.names(search.search_by_family("D1-F002", db)) == ["सीता"]
 
     def test_by_relation(self, db):
         assert self.names(search.search_by_relation("पिता", db)) == ["श्याम"]
@@ -238,7 +274,7 @@ class TestFindPersons:
 
     def test_family_and_relation(self, db):
         rows, _ = search.find_persons(
-            search.PersonFilters(family_id="F001", relation="पिता", place=" आगरा "), db_path=db
+            search.PersonFilters(family_id="D1-F001", relation="पिता", place=" आगरा "), db_path=db
         )
         assert self.names(rows) == ["श्याम"]
 

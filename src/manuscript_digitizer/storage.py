@@ -15,7 +15,7 @@ import time
 from contextlib import contextmanager
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Set
 
-from sqlalchemy import Engine, create_engine, delete, event, select
+from sqlalchemy import Engine, String, cast, create_engine, delete, event, literal, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
@@ -106,7 +106,36 @@ def init_db(db_path: Optional[str] = None) -> None:
     engine = get_engine(db_path)
     Base.metadata.create_all(engine)
     build_indexes(db_path)
+    _migrate_family_ids(engine)
     _initialized.add(url)
+
+
+def global_family_id(document_id: int, family_id: str) -> str:
+    """
+    The stored family id: the NLP numbers families per page (F001, F002, ...), so the
+    database prefixes the document id ("D12-F003") to tell one page's family from
+    another's.
+    """
+    return f"D{document_id}-{family_id}" if family_id else ""
+
+
+def _migrate_family_ids(engine: Engine) -> None:
+    """
+    Databases written by 1.0.0 hold page-local family ids ("F003"). Prefix them with
+    their document id. Stored ids start with "D", so this runs only once.
+    """
+    with engine.begin() as conn:
+        migrated = 0
+        for model in (Person, Ritual):
+            new_id = literal("D") + cast(model.document_id, String) + literal("-") + model.family_id
+            result = conn.execute(
+                update(model)
+                .where(model.family_id.like("F%"), model.document_id.is_not(None))
+                .values(family_id=new_id)
+            )
+            migrated += result.rowcount or 0
+    if migrated:
+        logger.info("Prefixed %d family ids with their document id", migrated)
 
 
 def build_indexes(db_path: Optional[str] = None) -> None:
@@ -144,8 +173,10 @@ def _upsert_location(session: Session, place: str) -> None:
             session.add(Location(**values))
 
 
-def _person_row(rec: PersonRecord) -> Person:
+def _person_row(rec: PersonRecord, document_id: int) -> Person:
+    family_id = global_family_id(document_id, rec.family_id)
     person = Person(
+        document_id=document_id,
         individual_id=rec.individual_id,
         given_name=rec.given_name,
         surname=rec.surname,
@@ -154,7 +185,7 @@ def _person_row(rec: PersonRecord) -> Person:
         caste=rec.caste,
         subcaste=rec.subcaste,
         place=rec.place,
-        family_id=rec.family_id,
+        family_id=family_id,
         confidence=rec.confidence,
         flagged=int(rec.flagged),
         additional_info=rec.additional_info,
@@ -165,7 +196,8 @@ def _person_row(rec: PersonRecord) -> Person:
                 ritual_date_text=rec.ritual_date_text,
                 ritual_date_gregorian=rec.ritual_date_gregorian,
                 whose_ritual=rec.whose_ritual,
-                family_id=rec.family_id,
+                family_id=family_id,
+                document_id=document_id,
             )
         )
     return person
@@ -206,11 +238,7 @@ def write_records(
 
         for rec in records:
             _upsert_location(session, rec.place)
-            person = _person_row(rec)
-            person.document_id = doc.id
-            for ritual in person.rituals:
-                ritual.document_id = doc.id
-            session.add(person)
+            session.add(_person_row(rec, doc.id))
         doc_id = doc.id
 
     logger.debug("Stored %d records for %s (document_id=%s)", len(records), file_name, doc_id)
