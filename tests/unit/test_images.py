@@ -34,7 +34,44 @@ class TestPreprocessing:
     def test_even_kernel_and_block_sizes_are_made_odd(self):
         img = np.full((50, 50), 200, np.uint8)
         assert preprocessing.denoise(img, 4).shape == img.shape
-        assert preprocessing.binarize(img, block_size=14).shape == img.shape
+        assert preprocessing.binarize(img, use_otsu=False, block_size=14).shape == img.shape
+        assert preprocessing.flatten_background(img, 50).shape == img.shape
+
+    def test_stages_can_be_switched_off(self):
+        img = np.full((20, 20), 200, np.uint8)
+        assert preprocessing.denoise(img, 0) is img
+        assert preprocessing.flatten_background(img, 0) is img
+        assert preprocessing.remove_specks(img, 0) is img
+
+    def test_flattening_removes_a_shadow(self, page):
+        gray = preprocessing.to_grayscale(cv2.imread(str(page)))
+        shadow = np.linspace(1.0, 0.35, gray.shape[1])[None, :]
+        shaded = (gray * shadow).astype(np.uint8)
+        paper = gray > 200  # background pixels of the original page
+        flat = preprocessing.flatten_background(shaded, 51)
+        # The dark side of the page is paper-white again.
+        assert shaded[paper].std() > 30
+        assert flat[paper].std() < 10
+        assert flat[paper].mean() > 240
+
+    def test_specks_go_but_strokes_stay(self):
+        binary = np.full((60, 60), 255, np.uint8)
+        binary[10, 10] = 0  # a 1-pixel speck
+        binary[30:34, 20:50] = 0  # a 120-pixel stroke
+        out = preprocessing.remove_specks(binary, 12)
+        assert out[10, 10] == 255
+        assert (out[30:34, 20:50] == 0).all()
+
+    def test_noisy_page_does_not_turn_into_specks(self, page):
+        # The old blur + adaptive threshold pipeline turned this noise into a
+        # speckled page that OCR read as hundreds of characters.
+        img = cv2.imread(str(page)).astype(np.float32)
+        noisy = np.clip(img + np.random.default_rng(0).normal(0, 40, img.shape), 0, 255)
+        cv2.imwrite(str(page), noisy.astype(np.uint8))
+        clean_ink = (preprocessing.preprocess_image(str(page), {"speck_area": 0}) == 0).mean()
+        out = preprocessing.preprocess_image(str(page))
+        assert (out == 0).mean() < 0.08
+        assert (out == 0).mean() <= clean_ink
 
     def test_grayscale_passthrough(self):
         gray = np.zeros((10, 10), np.uint8)

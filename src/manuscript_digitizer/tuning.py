@@ -7,11 +7,13 @@ the ground-truth JSON files. The best set can be saved and is then picked up
 automatically by ``manuscript process``.
 
 Tunable parameters:
-  blur_kernel      : Gaussian blur kernel size {3, 5, 7}
-  threshold_block  : Adaptive threshold block size {11, 15, 21, 31}
-  threshold_c      : Adaptive threshold constant {2, 5, 8}
-  deskew_tolerance : Max skew angle to auto-correct {0.5, 1.0, 2.0}
-  use_otsu         : Global Otsu vs adaptive thresholding {True, False}
+  blur_kernel       : Median blur kernel size {0, 3, 5}
+  background_kernel : Background flattening kernel {0, 31, 51, 81}
+  use_otsu          : Global Otsu vs adaptive thresholding {True, False}
+  threshold_block   : Adaptive threshold block size {15, 31}
+  threshold_c       : Adaptive threshold constant {8, 15}
+  speck_area        : Smallest blob kept, in pixels {0, 4, 8}
+  deskew_tolerance  : Max skew angle to auto-correct {0.5, 1.0, 2.0}
 """
 
 from __future__ import annotations
@@ -33,11 +35,13 @@ from .ocr import BackendArg, OCRBackend, encode_for_ocr, get_backend
 logger = logging.getLogger(__name__)
 
 PARAM_GRID: Dict[str, list] = {
-    "blur_kernel": [3, 5, 7],
-    "threshold_block": [11, 15, 21, 31],
-    "threshold_c": [2, 5, 8],
+    "blur_kernel": [0, 3, 5],
+    "background_kernel": [0, 31, 51, 81],
+    "use_otsu": [True, False],
+    "threshold_block": [15, 31],
+    "threshold_c": [8, 15],
+    "speck_area": [0, 4, 8],
     "deskew_tolerance": [0.5, 1.0, 2.0],
-    "use_otsu": [False, True],
 }
 
 
