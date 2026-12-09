@@ -7,6 +7,7 @@ import sys
 
 import pytest
 from conftest import FakeOCR
+from rich.console import Console
 from typer.testing import CliRunner
 
 from manuscript_digitizer import cli, storage
@@ -19,6 +20,10 @@ PAGE_TEXT = "राजपूत वासी आगरा\nप्रा0 रा�
 def run(monkeypatch):
     runner = CliRunner()
     monkeypatch.setenv("COLUMNS", "200")  # keep rich tables from wrapping
+    # CI sets FORCE_COLOR, which makes rich write ANSI codes into the captured output
+    # and split the words the tests look for. The module console reads it at import.
+    monkeypatch.delenv("FORCE_COLOR", raising=False)
+    monkeypatch.setattr(cli, "console", Console())
 
     def invoke(*args):
         return runner.invoke(cli.app, [str(a) for a in args])
