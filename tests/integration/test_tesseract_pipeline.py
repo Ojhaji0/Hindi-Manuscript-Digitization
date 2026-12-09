@@ -31,6 +31,7 @@ DEVANAGARI_FONT_CANDIDATES = [
     "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
     "/usr/share/fonts/opentype/noto/NotoSansDevanagari-Regular.ttf",
     "C:/Windows/Fonts/Nirmala.ttf",
+    "C:/Windows/Fonts/Nirmala.ttc",
     "/System/Library/Fonts/Supplemental/Devanagari Sangam MN.ttc",
 ]
 

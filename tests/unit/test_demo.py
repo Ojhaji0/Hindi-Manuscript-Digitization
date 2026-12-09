@@ -6,7 +6,7 @@ from manuscript_digitizer.nlp import run_nlp_pipeline
 
 
 def test_sample_text_is_the_first_page():
-    assert SAMPLE_TEXT == next(iter(SAMPLE_PAGES.values()))
+    assert next(iter(SAMPLE_PAGES.values())) == SAMPLE_TEXT
 
 
 def test_every_page_extracts_unflagged_records_with_caste_and_place():

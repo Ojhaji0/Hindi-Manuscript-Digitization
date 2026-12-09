@@ -80,3 +80,23 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD ["python", "/usr/local/bin/healthcheck.py"]
 
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
+
+# ---------------------------------------------------------------------------
+# Benchmark suite: adds the Devanagari font and FriBiDi that rendering the
+# synthetic pages needs.
+#   docker build --target benchmark -t manuscript-digitizer:bench .
+#   docker run --rm -v "$PWD/docs/benchmarks:/out" manuscript-digitizer:bench
+# ---------------------------------------------------------------------------
+FROM runtime AS benchmark
+USER root
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends fonts-lohit-deva libfribidi0 \
+    && rm -rf /var/lib/apt/lists/*
+USER app
+HEALTHCHECK NONE
+ENTRYPOINT ["manuscript", "evaluate", "benchmark", "--output", "/out"]
+
+# ---------------------------------------------------------------------------
+# Default target: the API / web app / CLI image.
+# ---------------------------------------------------------------------------
+FROM runtime AS app

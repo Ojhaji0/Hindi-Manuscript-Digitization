@@ -443,6 +443,34 @@ def evaluate_accuracy_cmd(
     _write_report(report, output)
 
 
+@evaluate_app.command("benchmark")
+def evaluate_benchmark_cmd(
+    output: Path = typer.Option(
+        Path("docs/benchmarks"), "--output", "-o", help="Folder for results.json and README.md."
+    ),
+    quick: bool = typer.Option(False, "--quick", help="Small sizes: fast, noisier numbers."),
+    seed: int = typer.Option(7, "--seed"),
+    workers: int = typer.Option(4, "--workers", min=1, help="Workers for the batch section."),
+    font: Optional[Path] = typer.Option(None, "--font", help="Devanagari TrueType font."),
+    keep: bool = typer.Option(False, "--keep", help="Keep the generated images and databases."),
+) -> None:
+    """Run the reproducible benchmark suite on synthetic pages."""
+    from .benchmark import BenchmarkConfig, run_benchmarks
+
+    cfg = BenchmarkConfig.quick() if quick else BenchmarkConfig()
+    cfg.seed, cfg.workers = seed, workers
+    cfg.font_path = str(font) if font else None
+    results = run_benchmarks(
+        str(output), cfg, progress=lambda msg: console.print(f"[dim]•[/] {msg}"), keep_work_dir=keep
+    )
+    nlp, queries = results["nlp"], results["queries"]["indexes"]
+    console.print(
+        f"NLP macro F1 [bold]{nlp['macro_f1'] * 100:.1f}%[/], "
+        f"query time with indexes [bold]-{queries['avg_reduction_pct']}%[/]"
+    )
+    console.print(f"Report written to [cyan]{output / 'README.md'}[/]")
+
+
 @evaluate_app.command("queries")
 def evaluate_queries_cmd(
     runs: int = typer.Option(100, "--runs", min=1, help="Repetitions per query."),
