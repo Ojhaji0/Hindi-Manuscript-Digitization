@@ -41,7 +41,7 @@ The prototype notebooks have become an installable, tested and deployable packag
   the rituals table, so all searches got faster; older databases get the new indexes on
   first start.
 - Fuzzy name search scores each distinct spelling once and fetches only the matching
-  people: about 5x faster on a database of 20,000 persons.
+  people: 190–230 ms down to 7–13 ms on a database of 34,000 persons.
 - `manuscript evaluate queries` times the searches the app actually runs instead of
   hand-written SQL.
 

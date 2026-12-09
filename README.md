@@ -46,7 +46,7 @@ See also: [architecture and design decisions](docs/architecture.md) ·
 ```
 Hindi-Manuscript-Digitization/
 ├── src/manuscript_digitizer/
-│   ├── preprocessing.py   # 5-step OpenCV image preprocessing
+│   ├── preprocessing.py   # 7-step OpenCV image preprocessing
 │   ├── ocr/               # Pluggable OCR engines + result cache
 │   │   ├── base.py        #   OCRBackend interface
 │   │   ├── google_vision.py  # Google Cloud Vision, with retries
