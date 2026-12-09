@@ -24,7 +24,7 @@ from fastapi.security import APIKeyHeader
 from sqlalchemy import text
 
 from .. import __version__, search, storage
-from ..batch import extract_from_image, make_hindu_calendar, make_nlp_client
+from ..batch import extract_from_image, make_nlp_client
 from ..config import SUPPORTED_IMAGE_EXTENSIONS, get_settings
 from ..exceptions import ConfigurationError, DataError, ImageLoadError, ManuscriptError, OCRError
 from ..models import PersonRecord
@@ -67,9 +67,9 @@ def require_api_key(key: Optional[str] = Depends(_api_key_header)) -> None:
 
 
 @lru_cache(maxsize=1)
-def _nlp_helpers() -> tuple:
-    """The optional Google NLP client and Hindu calendar, built once per process."""
-    return make_nlp_client(), make_hindu_calendar()
+def _nlp_client():
+    """The optional Google NLP client, built once per process."""
+    return make_nlp_client()
 
 
 def _extracted(records: List[PersonRecord]) -> List[ExtractedRecord]:
@@ -245,12 +245,11 @@ def create_app() -> FastAPI:
     def extract_text(body: ExtractTextRequest) -> ExtractionResult:
         """Run the NLP stage on text you already have. Nothing is stored."""
         started = time.perf_counter()
-        nlp_client, calendar = _nlp_helpers()
+        nlp_client = _nlp_client()
         records = run_nlp_pipeline(
             body.text,
             file_name=body.file_name,
             nlp_client=nlp_client,
-            hc_instance=calendar,
             confidence_threshold=get_settings().confidence_threshold,
         )
         return ExtractionResult(
@@ -299,7 +298,7 @@ def create_app() -> FastAPI:
         engine = get_backend()
         engine.check_available()
         started = time.perf_counter()
-        nlp_client, calendar = _nlp_helpers()
+        nlp_client = _nlp_client()
 
         fd, tmp_path = tempfile.mkstemp(suffix=suffix)
         try:
@@ -309,7 +308,6 @@ def create_app() -> FastAPI:
                 tmp_path,
                 file_name=file_name,
                 nlp_client=nlp_client,
-                hc_instance=calendar,
                 use_preprocessing=preprocess,
                 use_cache=settings.use_cache,
                 confidence_threshold=settings.confidence_threshold,

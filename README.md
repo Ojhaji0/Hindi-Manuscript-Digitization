@@ -59,6 +59,7 @@ Hindi-Manuscript-Digitization/
 │   │   ├── entities.py    #   optional Google NLP named entities
 │   │   ├── relations.py   #   people and family relations per line
 │   │   ├── dates.py       #   Gregorian and Vikram Samvat dates
+│   │   ├── samvat.py      #   Samvat → Gregorian from Sun and Moon positions
 │   │   ├── validation.py  #   review flags
 │   │   └── pipeline.py    #   run_nlp_pipeline()
 │   ├── models.py          # PersonRecord dataclass
@@ -468,11 +469,22 @@ Each person record contains:
 | Subcaste | Subcaste if mentioned |
 | From Which Place | Village or town of origin |
 | Date of Ritual | Original date text from manuscript |
-| Date of Ritual (Gregorian) | Converted to YYYY-MM-DD |
+| Date of Ritual (Gregorian) | YYYY-MM-DD; Vikram Samvat dates are converted (see below) |
 | Whose Ritual 1 | Primary person the ritual belongs to |
 | Family Id | Groups related individuals within a document block; numbered per page (F001, F002, ...) and stored as `D<document id>-F003` so it is unique across the database |
 | confidence | Extraction confidence score (0.0–1.0) |
 | flagged | True if below confidence threshold (needs review) |
+
+**Vikram Samvat dates.** Ledgers date rituals by month, fortnight, tithi (lunar day) and
+Samvat year, such as "चैत सुदी 5 सम्बत 2001". [`nlp/samvat.py`](src/manuscript_digitizer/nlp/samvat.py)
+converts them to Gregorian dates without any data file or dependency. It computes the
+positions of the Sun and the Moon (series from Meeus, *Astronomical Algorithms*), finds the
+new moons and the sidereal sign changes that name each month and mark leap (adhik) months,
+and takes the tithi current at sunrise in New Delhi. Months are counted purnimanta, as in
+North Indian ledgers, so "बदी" is the fortnight before "सुदी". Checked against the Swiss
+Ephemeris: the Sun–Moon angle is within 0.011° from 1600 to 2200, and 4,998 of 5,000 random
+dates fall on the same day (the other two are tithis that end within minutes of sunrise).
+Published festival dates, including the adhik Shravana of 2023, are in the tests.
 
 ---
 

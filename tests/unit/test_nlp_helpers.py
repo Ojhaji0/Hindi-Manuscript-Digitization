@@ -122,7 +122,7 @@ class TestDates:
     def test_vikram_samvat_date(self):
         text, greg, rest = dates.extract_date("मिती चैत सुदी 5 सम्बत 1985")
         assert text == "चैत सुदी 5 सं. 1985"
-        assert greg == ""  # no calendar converter passed
+        assert greg == "1928-03-26"
         assert rest == ""
 
     def test_previous_values_carry_over_when_nothing_found(self):
@@ -132,21 +132,15 @@ class TestDates:
             "कोई तारीख नहीं",
         )
 
-    def test_hindu_date_conversion_with_calendar(self, monkeypatch):
-        class FakeCalendar:
-            def find_regional_date(self, text):
-                assert text == "5/1/1985"  # चैत is month 1
-                return {"ce_date": "17/03/1928"}
+    def test_hindu_date_conversion(self):
+        # Janmashtami 2024: Bhadrapada badi 8, Samvat 2081.
+        assert dates.convert_hindu_date("8", "भादों बदी", "2081") == "2024-08-26"
+        assert dates.convert_hindu_date("8", "भादों वदी", "2081") == "2024-08-26"
 
-        monkeypatch.setattr(dates, "HINDU_CALENDAR_AVAILABLE", True)
-        _, greg, _ = dates.extract_date("चैत सुदी 5 सम्बत 1985", hc=FakeCalendar())
-        assert greg == "1928-03-17"
-
-    def test_hindu_date_conversion_survives_calendar_errors(self, monkeypatch):
-        class Broken:
-            def find_regional_date(self, text):
-                raise RuntimeError("boom")
-
-        monkeypatch.setattr(dates, "HINDU_CALENDAR_AVAILABLE", True)
-        assert dates.convert_hindu_date(Broken(), "5", "चैत", "1985") == ""
-        assert dates.convert_hindu_date(Broken(), "5", "अनजान", "1985") == ""
+    @pytest.mark.parametrize(
+        ("day", "month", "year"),
+        [("5", "अनजान सुदी", "1985"), ("5", "चैत", "1985"), ("x", "चैत सुदी", "1985"),
+         ("5", "चैत सुदी", "1200"), ("20", "चैत सुदी", "1985")],
+    )  # fmt: skip
+    def test_hindu_date_conversion_rejects_bad_input(self, day, month, year):
+        assert dates.convert_hindu_date(day, month, year) == ""

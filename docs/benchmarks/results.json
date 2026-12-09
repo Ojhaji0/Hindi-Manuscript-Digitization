@@ -23,7 +23,7 @@
     "truth_records": 3289,
     "predicted_records": 3289,
     "pages": 500,
-    "ms_per_page": 0.49
+    "ms_per_page": 0.56
   },
   "queries": {
     "documents": 5000,
@@ -141,30 +141,30 @@
     "results": {
       "clean": {
         "raw": {
-          "record_accuracy": 0.5392,
-          "macro_f1": 0.8021,
+          "record_accuracy": 0.0245,
+          "macro_f1": 0.8123,
           "cer": 0.0138,
           "per_field_f1": {
             "Given Name": 0.9592,
             "Relation": 0.9496,
             "Caste": 0.9592,
             "From Which Place": 0.9592,
-            "Date of Ritual (Gregorian)": 0.0,
+            "Date of Ritual (Gregorian)": 0.0614,
             "Gender": 0.9852
           },
           "truth_records": 204,
           "predicted_records": 213
         },
         "preprocessed": {
-          "record_accuracy": 0.5441,
-          "macro_f1": 0.792,
+          "record_accuracy": 0.0392,
+          "macro_f1": 0.8029,
           "cer": 0.0134,
           "per_field_f1": {
             "Given Name": 0.9434,
             "Relation": 0.934,
             "Caste": 0.9434,
             "From Which Place": 0.9434,
-            "Date of Ritual (Gregorian)": 0.0,
+            "Date of Ritual (Gregorian)": 0.0656,
             "Gender": 0.9877
           },
           "truth_records": 204,
@@ -173,30 +173,30 @@
       },
       "skewed": {
         "raw": {
-          "record_accuracy": 0.5245,
-          "macro_f1": 0.7846,
+          "record_accuracy": 0.0392,
+          "macro_f1": 0.7957,
           "cer": 0.0173,
           "per_field_f1": {
             "Given Name": 0.9365,
             "Relation": 0.9224,
             "Caste": 0.9365,
             "From Which Place": 0.9365,
-            "Date of Ritual (Gregorian)": 0.0,
+            "Date of Ritual (Gregorian)": 0.0669,
             "Gender": 0.9755
           },
           "truth_records": 204,
           "predicted_records": 221
         },
         "preprocessed": {
-          "record_accuracy": 0.5147,
-          "macro_f1": 0.79,
+          "record_accuracy": 0.0392,
+          "macro_f1": 0.8013,
           "cer": 0.0133,
           "per_field_f1": {
             "Given Name": 0.9434,
             "Relation": 0.9434,
             "Caste": 0.9434,
             "From Which Place": 0.9198,
-            "Date of Ritual (Gregorian)": 0.0,
+            "Date of Ritual (Gregorian)": 0.0678,
             "Gender": 0.9901
           },
           "truth_records": 204,
@@ -205,30 +205,30 @@
       },
       "faded": {
         "raw": {
-          "record_accuracy": 0.5392,
-          "macro_f1": 0.7927,
+          "record_accuracy": 0.0245,
+          "macro_f1": 0.803,
           "cer": 0.0141,
           "per_field_f1": {
             "Given Name": 0.9471,
             "Relation": 0.9375,
             "Caste": 0.9471,
             "From Which Place": 0.9471,
-            "Date of Ritual (Gregorian)": 0.0,
+            "Date of Ritual (Gregorian)": 0.0617,
             "Gender": 0.9777
           },
           "truth_records": 204,
           "predicted_records": 212
         },
         "preprocessed": {
-          "record_accuracy": 0.5588,
-          "macro_f1": 0.7975,
+          "record_accuracy": 0.0392,
+          "macro_f1": 0.8084,
           "cer": 0.013,
           "per_field_f1": {
             "Given Name": 0.9481,
             "Relation": 0.9481,
             "Caste": 0.9481,
             "From Which Place": 0.9481,
-            "Date of Ritual (Gregorian)": 0.0,
+            "Date of Ritual (Gregorian)": 0.0656,
             "Gender": 0.9926
           },
           "truth_records": 204,
@@ -238,29 +238,29 @@
       "noisy": {
         "raw": {
           "record_accuracy": 0.2745,
-          "macro_f1": 0.4559,
+          "macro_f1": 0.4698,
           "cer": 0.9546,
           "per_field_f1": {
             "Given Name": 0.4557,
             "Relation": 0.4456,
             "Caste": 0.4373,
             "From Which Place": 0.4453,
-            "Date of Ritual (Gregorian)": 0.3455,
+            "Date of Ritual (Gregorian)": 0.4291,
             "Gender": 0.6061
           },
           "truth_records": 204,
           "predicted_records": 191
         },
         "preprocessed": {
-          "record_accuracy": 0.5343,
-          "macro_f1": 0.8041,
+          "record_accuracy": 0.0392,
+          "macro_f1": 0.8162,
           "cer": 0.0134,
           "per_field_f1": {
             "Given Name": 0.964,
             "Relation": 0.964,
             "Caste": 0.964,
             "From Which Place": 0.94,
-            "Date of Ritual (Gregorian)": 0.0,
+            "Date of Ritual (Gregorian)": 0.0727,
             "Gender": 0.9926
           },
           "truth_records": 204,
@@ -269,30 +269,30 @@
       },
       "blurred": {
         "raw": {
-          "record_accuracy": 0.5588,
-          "macro_f1": 0.7973,
+          "record_accuracy": 0.0392,
+          "macro_f1": 0.8083,
           "cer": 0.0135,
           "per_field_f1": {
             "Given Name": 0.9496,
             "Relation": 0.9496,
             "Caste": 0.9496,
             "From Which Place": 0.9496,
-            "Date of Ritual (Gregorian)": 0.0,
+            "Date of Ritual (Gregorian)": 0.0664,
             "Gender": 0.9851
           },
           "truth_records": 204,
           "predicted_records": 213
         },
         "preprocessed": {
-          "record_accuracy": 0.5392,
-          "macro_f1": 0.791,
+          "record_accuracy": 0.0392,
+          "macro_f1": 0.8021,
           "cer": 0.0129,
           "per_field_f1": {
             "Given Name": 0.939,
             "Relation": 0.939,
             "Caste": 0.939,
             "From Which Place": 0.939,
-            "Date of Ritual (Gregorian)": 0.0,
+            "Date of Ritual (Gregorian)": 0.0667,
             "Gender": 0.9901
           },
           "truth_records": 204,
@@ -301,7 +301,7 @@
       },
       "shadow": {
         "raw": {
-          "record_accuracy": 0.2059,
+          "record_accuracy": 0.0,
           "macro_f1": 0.4062,
           "cer": 0.297,
           "per_field_f1": {
@@ -316,15 +316,15 @@
           "predicted_records": 178
         },
         "preprocessed": {
-          "record_accuracy": 0.5588,
-          "macro_f1": 0.7975,
+          "record_accuracy": 0.0392,
+          "macro_f1": 0.8084,
           "cer": 0.0132,
           "per_field_f1": {
             "Given Name": 0.9481,
             "Relation": 0.9481,
             "Caste": 0.9481,
             "From Which Place": 0.9481,
-            "Date of Ritual (Gregorian)": 0.0,
+            "Date of Ritual (Gregorian)": 0.0656,
             "Gender": 0.9926
           },
           "truth_records": 204,
@@ -333,7 +333,7 @@
       },
       "stained": {
         "raw": {
-          "record_accuracy": 0.0245,
+          "record_accuracy": 0.0,
           "macro_f1": 0.1522,
           "cer": 0.5741,
           "per_field_f1": {
@@ -348,15 +348,15 @@
           "predicted_records": 136
         },
         "preprocessed": {
-          "record_accuracy": 0.5588,
-          "macro_f1": 0.796,
+          "record_accuracy": 0.0392,
+          "macro_f1": 0.8072,
           "cer": 0.0132,
           "per_field_f1": {
             "Given Name": 0.9459,
             "Relation": 0.9459,
             "Caste": 0.9459,
             "From Which Place": 0.9459,
-            "Date of Ritual (Gregorian)": 0.0,
+            "Date of Ritual (Gregorian)": 0.0669,
             "Gender": 0.9926
           },
           "truth_records": 204,
@@ -380,15 +380,15 @@
           "predicted_records": 216
         },
         "preprocessed": {
-          "record_accuracy": 0.5588,
-          "macro_f1": 0.803,
+          "record_accuracy": 0.0392,
+          "macro_f1": 0.8148,
           "cer": 0.0132,
           "per_field_f1": {
             "Given Name": 0.9569,
             "Relation": 0.9569,
             "Caste": 0.9569,
             "From Which Place": 0.9569,
-            "Date of Ritual (Gregorian)": 0.0,
+            "Date of Ritual (Gregorian)": 0.0711,
             "Gender": 0.9901
           },
           "truth_records": 204,

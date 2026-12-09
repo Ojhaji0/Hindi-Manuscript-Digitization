@@ -22,6 +22,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from .augmentation import augment_image
+from .nlp.dates import convert_hindu_date
 
 MALE_GIVEN = [
     "राम", "श्याम", "हरि", "मोहन", "गोपाल", "शंकर", "रमेश", "दिनेश", "विजय", "अजय",
@@ -133,12 +134,14 @@ def _entry(rng: random.Random, names: _Names) -> Tuple[str, List[Dict[str, str]]
 
 
 def _date_line(rng: random.Random) -> Tuple[str, str]:
-    """A date line and its Gregorian value ('' for Vikram Samvat dates, which need a calendar)."""
+    """A date line and its Gregorian value; Samvat dates are converted with nlp.samvat."""
     if rng.random() < 0.5:
         day, month, year = rng.randint(1, 28), rng.randint(1, 12), rng.randint(1900, 1975)
         return f"दिनांक {day:02d}/{month:02d}/{year}", f"{year:04d}-{month:02d}-{day:02d}"
     month_name, paksha = rng.choice(VS_MONTHS), rng.choice(PAKSHAS)
-    return f"मिती {month_name} {paksha} {rng.randint(1, 15)} सम्बत {rng.randint(1960, 2030)}", ""
+    tithi, samvat_year = str(rng.randint(1, 15)), str(rng.randint(1960, 2030))
+    gregorian = convert_hindu_date(tithi, f"{month_name} {paksha}", samvat_year)
+    return f"मिती {month_name} {paksha} {tithi} सम्बत {samvat_year}", gregorian
 
 
 def generate_page(index: int, rng: random.Random, image_ext: str = ".png") -> SyntheticPage:
