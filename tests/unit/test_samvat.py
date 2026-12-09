@@ -125,3 +125,21 @@ def test_new_moon_and_sunrise():
     rise = samvat.sunrise(date(2024, 6, 21))
     minutes_ut = (rise - samvat.jd_from_date(date(2024, 6, 20))) * 1440
     assert abs(minutes_ut - (23 * 60 + 53)) < 3
+
+
+PAGE = "प्रा0 हरि सिंह बेटा मोहन सिंह\nमिती चैत सुदी 5 सम्बत 2001"
+
+
+def test_pipeline_converts_samvat_dates():
+    from manuscript_digitizer import run_nlp_pipeline
+
+    records = run_nlp_pipeline(PAGE)
+    assert records and {r.ritual_date_gregorian for r in records} == {"1944-03-28"}
+
+
+def test_hc_instance_is_deprecated_and_ignored():
+    from manuscript_digitizer import run_nlp_pipeline
+
+    with pytest.warns(DeprecationWarning, match="hc_instance"):
+        records = run_nlp_pipeline(PAGE, hc_instance=object())
+    assert records == run_nlp_pipeline(PAGE)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import warnings
 from typing import Dict, List, Optional
 
 from ..models import PersonRecord
@@ -39,13 +40,24 @@ def run_nlp_pipeline(
     raw_ocr_text: str,
     file_name: str = "unknown",
     nlp_client=None,
+    hc_instance=None,
     bahi_number: str = "",
     confidence_threshold: float = 0.5,
 ) -> List[PersonRecord]:
     """
     Full NLP pipeline: clean → segment → NER → relation extraction → validate.
     Returns one ``PersonRecord`` per extracted individual.
+
+    ``hc_instance`` is deprecated and ignored: Vikram Samvat dates are converted
+    by ``nlp.samvat``. It will be removed in 2.0.
     """
+    if hc_instance is not None:
+        warnings.warn(
+            "hc_instance is ignored: Samvat dates are converted by nlp.samvat. "
+            "It will be removed in 2.0.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
     # Stage 1
     cleaned = clean_text(raw_ocr_text)
 
