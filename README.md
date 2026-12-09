@@ -6,7 +6,10 @@
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![Checked with mypy](https://img.shields.io/badge/mypy-checked-2a6db2)](https://mypy-lang.org/)
 
-An end-to-end OCR and NLP pipeline for digitizing handwritten Hindi manuscripts (Bahi records — genealogical/ritual ledgers). Processes scanned images through image preprocessing, Google Cloud Vision OCR, entity recognition, relation extraction, and stores structured results in a searchable SQLite database.
+An end-to-end OCR and NLP pipeline for digitizing handwritten Hindi manuscripts (Bahi records — genealogical/ritual ledgers). Processes scanned images through image preprocessing, Google Cloud Vision OCR, entity recognition, relation extraction, and stores structured results in a searchable database (SQLite by default, PostgreSQL through SQLAlchemy).
+
+The records can be searched from the command line, a REST API (FastAPI) or a web app (Streamlit),
+with spelling-tolerant name search that matches "रामकुमार" to "राम कुमार" and "शन्कर" to "शंकर".
 
 ---
 
@@ -32,9 +35,13 @@ Hindi-Manuscript-Digitization/
 │   │   └── pipeline.py    #   run_nlp_pipeline()
 │   ├── models.py          # PersonRecord dataclass
 │   ├── exceptions.py      # ManuscriptError hierarchy
-│   ├── storage.py         # SQLite schema, writes, indexes
+│   ├── orm.py             # SQLAlchemy models: documents, persons, rituals, locations
+│   ├── storage.py         # Engines, sessions, transactional writes, indexes
 │   ├── batch.py           # Folder-level parallel processing with resume
-│   ├── search.py          # Query functions + Excel/CSV export
+│   ├── search.py          # Filtered, paginated and fuzzy search + Excel/CSV export
+│   ├── fuzzy.py           # Devanagari spelling-tolerant name matching (RapidFuzz)
+│   ├── api/               # FastAPI service: search and extraction endpoints
+│   ├── ui/app.py          # Streamlit web app
 │   ├── evaluation.py      # Accuracy (F1) and latency benchmarks
 │   ├── tuning.py          # Grid search over preprocessing parameters
 │   ├── augmentation.py    # Image augmentation for robustness testing
@@ -67,7 +74,9 @@ python -m venv .venv
 # Windows: .venv\Scripts\activate    Linux / Mac: source .venv/bin/activate
 pip install -e .                    # core (Google Vision)
 pip install -e ".[tesseract]"       # + offline Tesseract engine
-pip install -e ".[dev,tesseract]"   # + lint, type-check and test tools
+pip install -e ".[api,ui]"          # + REST API and web app
+pip install -e ".[postgres]"        # + PostgreSQL driver
+pip install -e ".[dev,tesseract,api,ui]"   # everything, plus lint, type-check and test tools
 ```
 
 This installs the package and the `manuscript` command. `python -m manuscript_digitizer` works too.
@@ -137,9 +146,12 @@ Image File
   Confidence scoring (0.0–1.0), low-confidence records flagged
     │
     ▼
-[Stage 8] storage.py
-  SQLite: documents, persons, rituals, locations tables
+[Stage 8] storage.py + orm.py
+  SQLAlchemy 2.0: documents, persons, rituals, locations tables
   Indexed on name, caste, place, date, family_id
+    │
+    ▼
+[Search] search.py, fuzzy.py  →  CLI · REST API (api/) · web app (ui/)
 ```
 
 ---
@@ -188,9 +200,53 @@ manuscript search --years 1900 1950
 manuscript search --family F042
 manuscript search --relation "पिता"
 manuscript search --flagged                       # low-confidence records for review
+manuscript search --fuzzy "रामकुमार"              # spelling-tolerant, ranked by similarity
+manuscript search --fuzzy "शन्कर" --threshold 85
 manuscript search --name "राम" --export results.xlsx   # or .csv
 manuscript stats
 ```
+
+`--name` is an exact substring match. `--fuzzy` compares a normalized form of the name that
+ignores spacing, nukta, long/short vowel signs, half nasals (न्/ं) and the ब/व, श/ष/स and ण/न
+swaps common in Bahi spelling and OCR output, then ranks by edit-distance similarity (0–100).
+
+### REST API
+
+```bash
+manuscript serve                  # http://127.0.0.1:8000/docs for interactive docs
+manuscript serve --host 0.0.0.0 --port 8080
+```
+
+| Method | Path | What it does |
+|---|---|---|
+| GET | `/health` | Liveness, version, database check |
+| GET | `/stats` | Record counts and average confidence |
+| GET | `/persons` | Filter by name, caste, place, relation, family, gender, flag, year range; paginated |
+| GET | `/persons/fuzzy?name=` | Spelling-tolerant name search with scores |
+| GET | `/persons/{id}`, `/families/{family_id}` | One person, or a whole family |
+| GET | `/documents`, `/documents/{id}` | Processed pages and the persons found on each |
+| POST | `/extract/text` | Run the NLP stage on text; nothing is stored |
+| POST | `/extract/image?store=true` | Upload a page: OCR + NLP, optionally saved |
+
+```bash
+curl "http://127.0.0.1:8000/persons/fuzzy?name=रामकुमार"
+curl -X POST http://127.0.0.1:8000/extract/text      -H "Content-Type: application/json"      -d '{"text": "जात राजपूत तोमर वासी आगरा
+प्रा0 राम कुमार बेटा श्याम लाल"}'
+```
+
+Set `MANUSCRIPT_API_KEY` to require an `X-API-Key` header on the two POST endpoints; reads stay
+open. Uploads are limited to `MANUSCRIPT_MAX_UPLOAD_MB` (15 MB by default) and to image types.
+OCR set-up problems return 503 and OCR engine failures 502, with the reason in `detail`.
+
+### Web app
+
+```bash
+manuscript ui                     # http://localhost:8501
+```
+
+Three tabs: **Extract** (paste text or upload a page, review the records, save them),
+**Search** (fuzzy name plus caste, place, relation, year and review filters, CSV download) and
+**Database** (counts and processed documents). Text extraction works without any OCR engine.
 
 ### Augment images for robustness testing
 
@@ -306,7 +362,9 @@ Each file in `ground_truth/` corresponds to one manuscript image.
 
 ## Output Database Schema
 
-The pipeline writes to `data/manuscripts.db` (SQLite):
+The pipeline writes to `data/manuscripts.db` (SQLite) by default. The schema is defined with
+SQLAlchemy in `orm.py`, so `MANUSCRIPT_DATABASE_URL=postgresql+psycopg://user:pass@host/db`
+switches to PostgreSQL (install the `postgres` extra) with no code changes.
 
 ```sql
 TABLE documents    -- one row per processed image
@@ -347,14 +405,15 @@ Each person record contains:
 - **Caching:** `data/ocr_cache.db` stores OCR results keyed by image MD5 hash, OCR engine and preprocessing settings. Re-processing the same images skips OCR entirely, while changing the engine or the preprocessing parameters correctly triggers a fresh call.
 - **Parallel OCR:** `manuscript process` uses `ThreadPoolExecutor` (default 4 workers) since Vision API calls are network I/O-bound. Increase `--workers` for faster batch processing on large datasets.
 - **Resume capability:** `data/processing_log.csv` tracks processed files. Re-running `manuscript process` skips already-successful images automatically.
-- **Indexes:** Database indexes are built after bulk insert (faster writes), then queries run against indexed columns for fast retrieval.
+- **Indexes:** Indexes are created with the schema and back every search filter. `manuscript evaluate queries` drops them for a full-scan baseline, then rebuilds them.
+- **Fuzzy search:** RapidFuzz scores all names in C++; normalization runs once per name per query.
 
 ---
 
 ## Development
 
 ```bash
-pip install -e ".[dev,tesseract]"
+pip install -e ".[dev,tesseract,api,ui]"
 pre-commit install           # run ruff and mypy on every commit
 pre-commit run --all-files   # or run them now
 ```
@@ -371,7 +430,7 @@ Configuration for all of them lives in `pyproject.toml`. Errors raised by the pa
 ### Tests
 
 ```bash
-pytest -m "not integration" --cov   # unit tests: ~220 tests, a few seconds, no network
+pytest -m "not integration" --cov   # unit tests: ~300 tests, about 15 seconds, no network
 pytest -m integration               # real Tesseract OCR (skipped if it is not installed)
 ```
 
@@ -380,6 +439,9 @@ pytest -m integration               # real Tesseract OCR (skipped if it is not i
   are replaced with fakes to test retries, error handling and configuration checks.
 - **NLP regression tests** pin down the extraction rules on real Bahi phrasing: names that stop
   at kinship words, `स्त्री` entries, conjoined names (`अजय व विजय`), caste lines and dates.
+- **API and web app tests** drive every endpoint through FastAPI's `TestClient` (validation,
+  pagination, upload limits, API key, error codes) and run the Streamlit app headless with
+  `AppTest`: extract the sample text, save it, then find it again with a fuzzy search.
 - **Integration tests** render a Hindi line with a Devanagari font, OCR it with Tesseract and
   run it through the whole pipeline into SQLite. They need `tesseract`, `hin.traineddata`
   and a Devanagari font; set `REQUIRE_OCR=1` to make a missing install fail instead of skip.
@@ -388,7 +450,7 @@ pytest -m integration               # real Tesseract OCR (skipped if it is not i
 
 ### Continuous integration
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push and pull request:
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request and every push to `main`:
 
 | Job | What it checks |
 |---|---|

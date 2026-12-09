@@ -10,6 +10,7 @@ import cv2
 import numpy as np
 import pytest
 
+from manuscript_digitizer import storage
 from manuscript_digitizer.config import get_settings
 from manuscript_digitizer.ocr import OCRBackend
 from manuscript_digitizer.ocr.service import _build_backend
@@ -55,6 +56,7 @@ def isolated_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     get_settings.cache_clear()
     _build_backend.cache_clear()
     yield get_settings()
+    storage.dispose_engines()
     get_settings.cache_clear()
     _build_backend.cache_clear()
 

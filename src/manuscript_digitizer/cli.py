@@ -56,9 +56,17 @@ def _require_db() -> str:
     return str(db_path)
 
 
+# Database ids mean nothing on screen; the export keeps them.
+_HIDDEN_COLUMNS = {"person_id", "document_id"}
+
+
 def _rows_table(rows: List[dict], title: str = "") -> Table:
     # Columns that are empty for every row only cost width; the export keeps them.
-    keys = [k for k in rows[0] if any(r.get(k) not in (None, "") for r in rows)]
+    keys = [
+        k
+        for k in rows[0]
+        if k not in _HIDDEN_COLUMNS and any(r.get(k) not in (None, "") for r in rows)
+    ]
     table = Table(title=title or None, header_style="bold")
     for key in keys:
         table.add_column(str(key), overflow="fold")
@@ -197,6 +205,9 @@ def process(
 @app.command()
 def search(
     name: Optional[str] = typer.Option(None, "--name", help="Person name (partial match)."),
+    fuzzy_name: Optional[str] = typer.Option(
+        None, "--fuzzy", help="Person name, tolerant of spelling and OCR differences."
+    ),
     caste: Optional[str] = typer.Option(None, "--caste", help="Caste (partial match)."),
     place: Optional[str] = typer.Option(None, "--place", help="Village / place of origin."),
     years: Optional[Tuple[int, int]] = typer.Option(
@@ -207,6 +218,9 @@ def search(
     flagged: bool = typer.Option(
         False, "--flagged", help="Low-confidence records that need review."
     ),
+    threshold: float = typer.Option(
+        75.0, "--threshold", min=0, max=100, help="Minimum --fuzzy score (0-100)."
+    ),
     export: Optional[Path] = typer.Option(None, "--export", help="Save results to .xlsx or .csv."),
 ) -> None:
     """Search extracted records. Give exactly one filter."""
@@ -215,16 +229,18 @@ def search(
     db = _require_db()
     chosen = [
         (v is not None and v is not False)
-        for v in (name, caste, place, years, family, relation, flagged)
+        for v in (name, fuzzy_name, caste, place, years, family, relation, flagged)
     ]
     if sum(chosen) != 1:
         _fail(
-            "Give exactly one filter: --name, --caste, --place, --years, --family, "
+            "Give exactly one filter: --name, --fuzzy, --caste, --place, --years, --family, "
             "--relation or --flagged."
         )
 
     if name:
         rows, ms = s.search_by_name(name, db)
+    elif fuzzy_name:
+        rows, ms = s.fuzzy_search(fuzzy_name, threshold=threshold, db_path=db)
     elif caste:
         rows, ms = s.search_by_caste(caste, db)
     elif place:
@@ -257,6 +273,43 @@ def stats() -> None:
     for key, value in result.items():
         table.add_row(key.replace("_", " "), str(value))
     console.print(table)
+
+
+# ---------------------------------------------------------------------------
+# Web
+# ---------------------------------------------------------------------------
+
+
+@app.command()
+def serve(
+    host: str = typer.Option("127.0.0.1", help="Interface to bind; 0.0.0.0 for all."),
+    port: int = typer.Option(8000, min=1, max=65535),
+    reload: bool = typer.Option(False, "--reload", help="Restart on code changes (development)."),
+) -> None:
+    """Start the REST API (docs at /docs). Needs the 'api' extra."""
+    try:
+        import uvicorn
+    except ImportError:
+        _fail(r'The API needs extra packages: pip install "manuscript-digitizer\[api]"')
+    console.print(f"API docs at [cyan]http://{host}:{port}/docs[/]")
+    uvicorn.run(
+        "manuscript_digitizer.api:create_app", factory=True, host=host, port=port, reload=reload
+    )
+
+
+@app.command()
+def ui(
+    port: int = typer.Option(8501, min=1, max=65535),
+) -> None:
+    """Open the Streamlit web app. Needs the 'ui' extra."""
+    import importlib.util
+    import subprocess
+
+    if importlib.util.find_spec("streamlit") is None:
+        _fail(r'The web app needs extra packages: pip install "manuscript-digitizer\[ui]"')
+    app_path = Path(__file__).with_name("ui") / "app.py"
+    command = [sys.executable, "-m", "streamlit", "run", str(app_path), "--server.port", str(port)]
+    raise typer.Exit(subprocess.call(command))
 
 
 # ---------------------------------------------------------------------------
@@ -497,6 +550,8 @@ def show_config() -> None:
     for key, value in settings.model_dump().items():
         if key == "google_credentials":
             value = "set" if settings.has_google_credentials else "not set"
+        elif key == "api_key":
+            value = "set" if value else "not set"
         table.add_row(key, str(value))
     console.print(table)
 

@@ -1,140 +1,160 @@
 """
-SQLite database layer for manuscript extraction results.
+Database layer for manuscript extraction results, built on SQLAlchemy 2.0.
 
-Schema:
-  documents  – one row per processed image file
-  persons    – one row per extracted individual
-  rituals    – one row per ritual date/event linked to a person
-  locations  – normalized unique place names
-
-Indexes are built after bulk insert for maximum write speed,
-then queried through the search module.
+The models live in ``orm.py``. Every function here takes an optional ``db``
+argument, which is either a SQLite file path or a full SQLAlchemy URL such as
+``postgresql+psycopg://user:pass@host/db``. Left out, it falls back to
+``MANUSCRIPT_DATABASE_URL`` and then to the SQLite file in the data folder.
 """
 
 from __future__ import annotations
 
 import logging
-import sqlite3
+import threading
 import time
-from contextlib import closing
-from typing import List, Optional, Sequence
+from contextlib import contextmanager
+from typing import Any, Dict, Iterator, List, Optional, Sequence
+
+from sqlalchemy import Engine, create_engine, delete, event, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import NullPool
 
 from .config import get_settings
 from .models import PersonRecord
+from .orm import INDEXES, Base, Document, Location, Person, Ritual
 
 logger = logging.getLogger(__name__)
 
-INDEX_NAMES = [
-    "idx_persons_name",
-    "idx_persons_caste",
-    "idx_persons_place",
-    "idx_persons_family",
-    "idx_persons_flagged",
-    "idx_rituals_date",
-    "idx_rituals_family",
-    "idx_locations_name",
-]
+INDEX_NAMES = [str(index.name) for index in INDEXES]
+
+_engines: Dict[str, Engine] = {}
+_engines_lock = threading.Lock()
 
 
 def default_db_path() -> str:
     return str(get_settings().db_path)
 
 
-_DDL = """
-CREATE TABLE IF NOT EXISTS documents (
-    id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    file_name       TEXT NOT NULL,
-    bahi_number     TEXT,
-    folio_number    TEXT,
-    processed_at    REAL NOT NULL,
-    record_count    INTEGER DEFAULT 0,
-    UNIQUE(file_name)
-);
-
-CREATE TABLE IF NOT EXISTS locations (
-    id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    name            TEXT NOT NULL,
-    normalized_name TEXT NOT NULL,
-    UNIQUE(normalized_name)
-);
-
-CREATE TABLE IF NOT EXISTS persons (
-    id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    document_id     INTEGER NOT NULL REFERENCES documents(id),
-    individual_id   TEXT,
-    given_name      TEXT,
-    surname         TEXT,
-    gender          TEXT,
-    relation        TEXT,
-    caste           TEXT,
-    subcaste        TEXT,
-    place           TEXT,
-    family_id       TEXT,
-    confidence      REAL DEFAULT 0.5,
-    flagged         INTEGER DEFAULT 0,
-    additional_info TEXT
-);
-
-CREATE TABLE IF NOT EXISTS rituals (
-    id                     INTEGER PRIMARY KEY AUTOINCREMENT,
-    document_id            INTEGER NOT NULL REFERENCES documents(id),
-    person_id              INTEGER NOT NULL REFERENCES persons(id),
-    ritual_date_text       TEXT,
-    ritual_date_gregorian  TEXT,
-    whose_ritual           TEXT,
-    family_id              TEXT
-);
-"""
-
-_INDEXES = """
-CREATE INDEX IF NOT EXISTS idx_persons_name    ON persons(given_name);
-CREATE INDEX IF NOT EXISTS idx_persons_caste   ON persons(caste);
-CREATE INDEX IF NOT EXISTS idx_persons_place   ON persons(place);
-CREATE INDEX IF NOT EXISTS idx_persons_family  ON persons(family_id);
-CREATE INDEX IF NOT EXISTS idx_persons_flagged ON persons(flagged);
-CREATE INDEX IF NOT EXISTS idx_rituals_date    ON rituals(ritual_date_gregorian);
-CREATE INDEX IF NOT EXISTS idx_rituals_family  ON rituals(family_id);
-CREATE INDEX IF NOT EXISTS idx_locations_name  ON locations(normalized_name);
-"""
+def database_url(db: Optional[str] = None) -> str:
+    """Turn a file path, a URL or nothing into a SQLAlchemy URL."""
+    if db and "://" in db:
+        return db
+    if db:
+        return f"sqlite:///{db}"
+    settings = get_settings()
+    return settings.database_url or f"sqlite:///{settings.db_path}"
 
 
-def _connect(db_path: Optional[str] = None) -> sqlite3.Connection:
-    # Batch processing writes from several threads; wait for locks instead of failing.
-    conn = sqlite3.connect(db_path or default_db_path(), timeout=30)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA foreign_keys=ON")
-    return conn
+def _sqlite_pragmas(dbapi_conn: Any, _record: Any) -> None:
+    cursor = dbapi_conn.cursor()
+    cursor.execute("PRAGMA journal_mode=WAL")
+    cursor.execute("PRAGMA foreign_keys=ON")
+    cursor.close()
+
+
+def get_engine(db: Optional[str] = None) -> Engine:
+    """Return a cached engine for ``db``."""
+    url = database_url(db)
+    with _engines_lock:
+        engine = _engines.get(url)
+        if engine is None:
+            if url.startswith("sqlite"):
+                # One short-lived connection per unit of work: batch threads each
+                # get their own, and no file handle stays open between calls.
+                engine = create_engine(
+                    url,
+                    poolclass=NullPool,
+                    connect_args={"timeout": 30, "check_same_thread": False},
+                )
+                event.listen(engine, "connect", _sqlite_pragmas)
+            else:
+                engine = create_engine(url, pool_pre_ping=True)
+            _engines[url] = engine
+    return engine
+
+
+def dispose_engines() -> None:
+    """Close every cached engine (tests and app shutdown)."""
+    with _engines_lock:
+        for engine in _engines.values():
+            engine.dispose()
+        _engines.clear()
+
+
+@contextmanager
+def session_scope(db: Optional[str] = None) -> Iterator[Session]:
+    """A session that commits on success and rolls back on any error."""
+    with Session(get_engine(db), expire_on_commit=False) as session, session.begin():
+        yield session
 
 
 def init_db(db_path: Optional[str] = None) -> None:
-    with closing(_connect(db_path)) as conn:
-        conn.executescript(_DDL)
-        conn.commit()
+    """Create any missing tables and indexes."""
+    Base.metadata.create_all(get_engine(db_path))
 
 
 def build_indexes(db_path: Optional[str] = None) -> None:
-    with closing(_connect(db_path)) as conn:
-        conn.executescript(_INDEXES)
-        conn.commit()
+    engine = get_engine(db_path)
+    for index in INDEXES:
+        index.create(engine, checkfirst=True)
     logger.debug("Database indexes built")
 
 
 def drop_indexes(db_path: Optional[str] = None) -> None:
-    with closing(_connect(db_path)) as conn:
-        for name in INDEX_NAMES:
-            conn.execute(f"DROP INDEX IF EXISTS {name}")
-        conn.commit()
+    engine = get_engine(db_path)
+    for index in INDEXES:
+        index.drop(engine, checkfirst=True)
 
 
-def _upsert_location(conn: sqlite3.Connection, place: str) -> None:
-    if not place:
+def normalize_place(place: str) -> str:
+    return place.strip().lower()
+
+
+def _upsert_location(session: Session, place: str) -> None:
+    """Insert a place once; concurrent writers may race, so conflicts are ignored."""
+    if not place or not place.strip():
         return
-    norm = place.strip().lower()
-    conn.execute(
-        "INSERT OR IGNORE INTO locations (name, normalized_name) VALUES (?, ?)",
-        (place.strip(), norm),
+    values = {"name": place.strip(), "normalized_name": normalize_place(place)}
+    dialect = session.get_bind().dialect.name
+    if dialect == "sqlite":
+        session.execute(sqlite_insert(Location).values(**values).on_conflict_do_nothing())
+    elif dialect == "postgresql":
+        session.execute(pg_insert(Location).values(**values).on_conflict_do_nothing())
+    else:  # pragma: no cover - other databases are not part of the test matrix
+        exists = session.scalar(
+            select(Location.id).where(Location.normalized_name == values["normalized_name"])
+        )
+        if exists is None:
+            session.add(Location(**values))
+
+
+def _person_row(rec: PersonRecord) -> Person:
+    person = Person(
+        individual_id=rec.individual_id,
+        given_name=rec.given_name,
+        surname=rec.surname,
+        gender=rec.gender,
+        relation=rec.relation,
+        caste=rec.caste,
+        subcaste=rec.subcaste,
+        place=rec.place,
+        family_id=rec.family_id,
+        confidence=rec.confidence,
+        flagged=int(rec.flagged),
+        additional_info=rec.additional_info,
     )
+    if rec.has_ritual:
+        person.rituals.append(
+            Ritual(
+                ritual_date_text=rec.ritual_date_text,
+                ritual_date_gregorian=rec.ritual_date_gregorian,
+                whose_ritual=rec.whose_ritual,
+                family_id=rec.family_id,
+            )
+        )
+    return person
 
 
 def write_records(
@@ -155,71 +175,32 @@ def write_records(
     if not bahi_number and records:
         bahi_number = records[0].bahi_number
 
-    conn = _connect(db_path)
-    try:
-        with conn:  # commits on success, rolls back on error
-            conn.execute(
-                """INSERT INTO documents
-                       (file_name, bahi_number, folio_number, processed_at, record_count)
-                   VALUES (?, ?, ?, ?, ?)
-                   ON CONFLICT(file_name) DO UPDATE SET
-                       bahi_number  = excluded.bahi_number,
-                       folio_number = excluded.folio_number,
-                       processed_at = excluded.processed_at,
-                       record_count = excluded.record_count""",
-                (file_name, bahi_number, folio_number, time.time(), len(records)),
-            )
-            doc_id = conn.execute(
-                "SELECT id FROM documents WHERE file_name = ?", (file_name,)
-            ).fetchone()["id"]
+    with session_scope(db_path) as session:
+        doc = session.scalar(select(Document).where(Document.file_name == file_name))
+        if doc is None:
+            doc = Document(file_name=file_name, processed_at=time.time())
+            session.add(doc)
+        else:
+            session.execute(delete(Ritual).where(Ritual.document_id == doc.id))
+            session.execute(delete(Person).where(Person.document_id == doc.id))
+            session.expire(doc, ["persons"])
+        doc.bahi_number = bahi_number
+        doc.folio_number = folio_number
+        doc.processed_at = time.time()
+        doc.record_count = len(records)
+        session.flush()
 
-            conn.execute("DELETE FROM rituals WHERE document_id = ?", (doc_id,))
-            conn.execute("DELETE FROM persons WHERE document_id = ?", (doc_id,))
-
-            for rec in records:
-                _upsert_location(conn, rec.place)
-                cursor = conn.execute(
-                    """INSERT INTO persons
-                       (document_id, individual_id, given_name, surname, gender,
-                        relation, caste, subcaste, place, family_id,
-                        confidence, flagged, additional_info)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                    (
-                        doc_id,
-                        rec.individual_id,
-                        rec.given_name,
-                        rec.surname,
-                        rec.gender,
-                        rec.relation,
-                        rec.caste,
-                        rec.subcaste,
-                        rec.place,
-                        rec.family_id,
-                        rec.confidence,
-                        int(rec.flagged),
-                        rec.additional_info,
-                    ),
-                )
-                if rec.has_ritual:
-                    conn.execute(
-                        """INSERT INTO rituals
-                           (document_id, person_id, ritual_date_text,
-                            ritual_date_gregorian, whose_ritual, family_id)
-                           VALUES (?, ?, ?, ?, ?, ?)""",
-                        (
-                            doc_id,
-                            cursor.lastrowid,
-                            rec.ritual_date_text,
-                            rec.ritual_date_gregorian,
-                            rec.whose_ritual,
-                            rec.family_id,
-                        ),
-                    )
-    finally:
-        conn.close()
+        for rec in records:
+            _upsert_location(session, rec.place)
+            person = _person_row(rec)
+            person.document_id = doc.id
+            for ritual in person.rituals:
+                ritual.document_id = doc.id
+            session.add(person)
+        doc_id = doc.id
 
     logger.debug("Stored %d records for %s (document_id=%s)", len(records), file_name, doc_id)
-    return int(doc_id)
+    return doc_id
 
 
 def query(
@@ -227,6 +208,13 @@ def query(
     params: tuple = (),
     db_path: Optional[str] = None,
 ) -> List[dict]:
-    with closing(_connect(db_path)) as conn:
-        rows = conn.execute(sql, params).fetchall()
-    return [dict(r) for r in rows]
+    """
+    Run one raw SQL statement in the driver's parameter style (``?`` for SQLite).
+
+    Returns the rows as dicts; statements without rows are committed and return ``[]``.
+    """
+    with get_engine(db_path).begin() as conn:
+        result = conn.exec_driver_sql(sql, params)
+        if not result.returns_rows:
+            return []
+        return [dict(row) for row in result.mappings()]

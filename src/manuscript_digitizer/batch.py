@@ -21,9 +21,10 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Callable, List, Optional, Set
+from typing import Callable, List, Optional, Set, Tuple
 
 from .config import SUPPORTED_IMAGE_EXTENSIONS, get_settings
+from .models import PersonRecord
 from .nlp import run_nlp_pipeline
 from .ocr import BackendArg, OCRBackend, detect_text, get_backend
 from .storage import build_indexes, init_db, write_records
@@ -106,7 +107,7 @@ def _append_log(log_path: str, result: ImageResult) -> None:
         writer.writerow({k: v for k, v in asdict(result).items() if k in LOG_FIELDS})
 
 
-def _make_nlp_client():
+def make_nlp_client():
     if not (_NLP_AVAILABLE and get_settings().has_google_credentials):
         return None
     try:
@@ -116,7 +117,7 @@ def _make_nlp_client():
         return None
 
 
-def _make_hindu_calendar():
+def make_hindu_calendar():
     try:
         from hindu_calendar import HinduCalendar
 
@@ -128,6 +129,44 @@ def _make_hindu_calendar():
 # ---------------------------------------------------------------------------
 # Single image
 # ---------------------------------------------------------------------------
+
+
+def extract_from_image(
+    image_path: str,
+    file_name: Optional[str] = None,
+    nlp_client=None,
+    hc_instance=None,
+    preprocess_params: Optional[dict] = None,
+    use_preprocessing: bool = True,
+    use_cache: bool = True,
+    confidence_threshold: float = 0.5,
+    backend: BackendArg = None,
+) -> Tuple[str, List[PersonRecord]]:
+    """
+    OCR one image and extract its records without storing anything.
+
+    Returns ``(raw_text, records)``; ``records`` is empty when no text was found.
+    ``file_name`` overrides the name recorded on each record (uploads are saved
+    under a temporary name).
+    """
+    file_name = file_name or os.path.basename(image_path)
+    raw_text = detect_text(
+        image_path,
+        use_preprocessing=use_preprocessing,
+        preprocess_params=preprocess_params,
+        use_cache=use_cache,
+        backend=backend,
+    )
+    if not raw_text.strip():
+        return raw_text, []
+    records = run_nlp_pipeline(
+        raw_text,
+        file_name=file_name,
+        nlp_client=nlp_client,
+        hc_instance=hc_instance,
+        confidence_threshold=confidence_threshold,
+    )
+    return raw_text, records
 
 
 def process_image(
@@ -148,11 +187,15 @@ def process_image(
         return round(time.perf_counter() - start, 3)
 
     try:
-        raw_text = detect_text(
+        raw_text, records = extract_from_image(
             image_path,
-            use_preprocessing=use_preprocessing,
+            file_name=file_name,
+            nlp_client=nlp_client,
+            hc_instance=hc_instance,
             preprocess_params=preprocess_params,
+            use_preprocessing=use_preprocessing,
             use_cache=use_cache,
+            confidence_threshold=confidence_threshold,
             backend=backend,
         )
         if not raw_text.strip():
@@ -160,13 +203,6 @@ def process_image(
                 file_name, "empty", processing_time_sec=_elapsed(), error_message="No text detected"
             )
 
-        records = run_nlp_pipeline(
-            raw_text,
-            file_name=file_name,
-            nlp_client=nlp_client,
-            hc_instance=hc_instance,
-            confidence_threshold=confidence_threshold,
-        )
         write_records(records, file_name=file_name, db_path=db_path)
         return ImageResult(
             file_name, "success", records_extracted=len(records), processing_time_sec=_elapsed()
@@ -237,8 +273,8 @@ def run_batch(
     if not to_process:
         return summary
 
-    nlp_client = _make_nlp_client()
-    hc_instance = _make_hindu_calendar()
+    nlp_client = make_nlp_client()
+    hc_instance = make_hindu_calendar()
     batch_start = time.perf_counter()
 
     with ThreadPoolExecutor(max_workers=workers) as executor:

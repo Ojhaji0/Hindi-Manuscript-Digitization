@@ -116,6 +116,7 @@ class TestSearch:
             (["--family", "F001"], "राम"),
             (["--relation", "पिता"], "श्याम"),
             (["--flagged"], "1 result"),
+            (["--fuzzy", "रम"], "राम"),
         ],
     )
     def test_filters(self, run, filled_db, args, expected):
@@ -139,6 +140,9 @@ class TestSearch:
         result = run("search", "--name", "राम")
         assert result.exit_code == 1
         assert "Database not found" in result.output
+
+    def test_fuzzy_threshold(self, run, filled_db):
+        assert "No results" in run("search", "--fuzzy", "रम", "--threshold", 100).output
 
     def test_stats(self, run, filled_db):
         result = run("stats")
@@ -231,3 +235,49 @@ def test_entry_point_prints_one_line_errors(monkeypatch, capsys, tmp_path):
     out = capsys.readouterr().out
     assert "Error:" in out
     assert "Traceback" not in out
+
+
+class TestWebCommands:
+    def test_serve_runs_uvicorn_with_the_app_factory(self, run, monkeypatch):
+        pytest.importorskip("uvicorn")
+        calls = []
+        monkeypatch.setattr("uvicorn.run", lambda *a, **kw: calls.append((a, kw)))
+        result = run("serve", "--port", 9000)
+        assert result.exit_code == 0, result.output
+        ((args, kwargs),) = calls
+        assert args == ("manuscript_digitizer.api:create_app",)
+        assert kwargs["factory"] is True
+        assert kwargs["port"] == 9000
+
+    def test_serve_without_extra(self, run, monkeypatch):
+        monkeypatch.setitem(sys.modules, "uvicorn", None)
+        result = run("serve")
+        assert result.exit_code == 1
+        assert "[api]" in result.output
+
+    def test_ui_launches_streamlit_on_the_bundled_app(self, run, monkeypatch):
+        pytest.importorskip("streamlit")
+        calls = []
+        monkeypatch.setattr("subprocess.call", lambda cmd: calls.append(cmd) or 0)
+        result = run("ui", "--port", 8600)
+        assert result.exit_code == 0, result.output
+        (cmd,) = calls
+        assert cmd[1:4] == ["-m", "streamlit", "run"]
+        assert cmd[4].endswith("app.py")
+        assert cmd[-1] == "8600"
+
+    def test_ui_without_extra(self, run, monkeypatch):
+        monkeypatch.setattr("importlib.util.find_spec", lambda name: None)
+        result = run("ui")
+        assert result.exit_code == 1
+        assert "[ui]" in result.output
+
+
+def test_config_hides_the_api_key(run, monkeypatch):
+    monkeypatch.setenv("MANUSCRIPT_API_KEY", "s3cret")
+    from manuscript_digitizer.config import get_settings
+
+    get_settings.cache_clear()
+    result = run("config")
+    assert "s3cret" not in result.output
+    assert "api_key" in result.output

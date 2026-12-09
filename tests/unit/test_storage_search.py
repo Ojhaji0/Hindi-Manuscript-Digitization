@@ -153,3 +153,122 @@ class TestSearch:
         df = pd.read_csv(out) if suffix == ".csv" else pd.read_excel(out)
         assert len(df) == 3
         assert "राम" in set(df["given_name"])
+
+
+class TestDatabaseUrl:
+    def test_path_becomes_sqlite_url(self):
+        assert storage.database_url("x/y.db") == "sqlite:///x/y.db"
+
+    def test_url_is_kept(self):
+        url = "postgresql+psycopg://u:p@h/db"
+        assert storage.database_url(url) == url
+
+    def test_default_is_settings_file(self, isolated_settings):
+        assert storage.database_url() == f"sqlite:///{isolated_settings.db_path}"
+
+    def test_database_url_setting_wins(self, monkeypatch, tmp_path):
+        from manuscript_digitizer.config import get_settings
+
+        monkeypatch.setenv("MANUSCRIPT_DATABASE_URL", f"sqlite:///{tmp_path / 'other.db'}")
+        get_settings.cache_clear()
+        storage.write_records([person("राम")], file_name="a.jpg")
+        assert (tmp_path / "other.db").exists()
+
+    def test_engines_are_cached(self, db):
+        assert storage.get_engine(db) is storage.get_engine(db)
+
+    def test_foreign_keys_cascade(self, db):
+        storage.query("DELETE FROM documents", db_path=db)
+        assert count(db, "persons") == 0
+        assert count(db, "rituals") == 0
+
+
+class TestFindPersons:
+    def names(self, rows):
+        return sorted(r["given_name"] for r in rows)
+
+    def test_no_filters_returns_all_with_total(self, db):
+        rows, total = search.find_persons(db_path=db)
+        assert total == 4
+        assert self.names(rows) == ["??", "राम", "श्याम", "सीता"]
+
+    def test_filters_combine(self, db):
+        rows, total = search.find_persons(
+            search.PersonFilters(caste="राजपूत", year_from=1950), db_path=db
+        )
+        assert (self.names(rows), total) == (["श्याम"], 1)
+
+    def test_year_to_only(self, db):
+        rows, _ = search.find_persons(search.PersonFilters(year_to=1950), db_path=db)
+        assert self.names(rows) == ["राम"]
+
+    def test_name_matches_surname_case_insensitively(self, tmp_path):
+        path = str(tmp_path / "n.db")
+        storage.write_records(
+            [person("Ram", surname="Singh"), person("मोहन")], file_name="a.jpg", db_path=path
+        )
+        rows, _ = search.find_persons(search.PersonFilters(name="SINGH"), db_path=path)
+        assert self.names(rows) == ["Ram"]
+
+    def test_like_wildcards_are_literal(self, db):
+        _, total = search.find_persons(search.PersonFilters(name="%"), db_path=db)
+        assert total == 0
+
+    def test_flagged_and_gender_and_document(self, db):
+        flagged, _ = search.find_persons(search.PersonFilters(flagged=True), db_path=db)
+        assert self.names(flagged) == ["??"]
+        unflagged, _ = search.find_persons(search.PersonFilters(flagged=False), db_path=db)
+        assert len(unflagged) == 3
+        rows, _ = search.find_persons(search.PersonFilters(gender="स्त्री"), db_path=db)
+        assert rows == []
+        doc_id = storage.query("SELECT id FROM documents", db_path=db)[0]["id"]
+        _, total = search.find_persons(search.PersonFilters(document_id=doc_id), db_path=db)
+        assert total == 4
+
+    def test_family_and_relation(self, db):
+        rows, _ = search.find_persons(
+            search.PersonFilters(family_id="F001", relation="पिता", place=" आगरा "), db_path=db
+        )
+        assert self.names(rows) == ["श्याम"]
+
+    def test_pagination(self, db):
+        first, total = search.find_persons(limit=3, db_path=db)
+        rest, _ = search.find_persons(limit=3, offset=3, db_path=db)
+        assert (len(first), len(rest), total) == (3, 1, 4)
+
+
+class TestFuzzySearch:
+    def test_spelling_variant(self, db):
+        rows, elapsed = search.fuzzy_search("रम", threshold=60, db_path=db)
+        assert rows[0]["given_name"] == "राम"
+        assert rows[0]["file_name"] == "image00001.jpg"
+        assert elapsed >= 0
+
+    def test_full_name_match(self, tmp_path):
+        path = str(tmp_path / "f.db")
+        storage.write_records(
+            [person("राम", surname="सिंह"), person("शंकर")], file_name="a.jpg", db_path=path
+        )
+        rows, _ = search.fuzzy_search("रामसिंघ", threshold=80, db_path=path)
+        assert [r["given_name"] for r in rows] == ["राम"]
+        rows, _ = search.fuzzy_search("शन्कर", db_path=path)
+        assert rows[0]["score"] == 100
+
+    def test_no_match(self, db):
+        assert search.fuzzy_search("xyz", db_path=db)[0] == []
+
+
+class TestLookups:
+    def test_get_person(self, db):
+        rows, _ = search.search_by_name("राम", db)
+        person_row = search.get_person(rows[0]["person_id"], db)
+        assert person_row["given_name"] == "राम"
+        assert search.get_person(999, db) is None
+
+    def test_documents(self, db):
+        rows, total = search.list_documents(db_path=db)
+        assert total == 1
+        doc = search.get_document(rows[0]["id"], db)
+        assert doc["file_name"] == "image00001.jpg"
+        assert len(doc["persons"]) == 4
+        assert search.get_document(999, db) is None

@@ -11,7 +11,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal, Optional, cast
 
-from pydantic import AliasChoices, Field
+from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 SUPPORTED_IMAGE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp"})
@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     cache_db_path: Path = Field(default=_DERIVED, validate_default=False)
     processing_log_path: Path = Field(default=_DERIVED, validate_default=False)
     best_params_path: Path = Field(default=_DERIVED, validate_default=False)
+    # Any SQLAlchemy URL, e.g. postgresql+psycopg://user:pass@host/db. Unset means
+    # the SQLite file at db_path.
+    database_url: Optional[str] = None
 
     # Google Cloud
     google_credentials: Optional[Path] = Field(
@@ -57,6 +60,10 @@ class Settings(BaseSettings):
     use_cache: bool = True
     use_preprocessing: bool = True
     confidence_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
+
+    # Web API
+    api_key: Optional[SecretStr] = None  # required on write endpoints when set
+    max_upload_mb: int = Field(default=15, ge=1, le=200)
 
     # Logging
     log_level: str = "INFO"

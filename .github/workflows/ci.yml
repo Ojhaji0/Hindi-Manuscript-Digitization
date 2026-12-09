@@ -29,7 +29,7 @@ jobs:
         run: |
           uv venv --python 3.8
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
-          uv pip install -e ".[dev]"
+          uv pip install -e ".[dev,api,ui]"
       - run: ruff check --output-format=github .
       - run: ruff format --check .
       - run: mypy
@@ -59,7 +59,7 @@ jobs:
           else
             echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
           fi
-          uv pip install -e ".[dev,tesseract]"
+          uv pip install -e ".[dev,tesseract,api,ui]"
       - name: Unit tests
         run: pytest -m "not integration" --cov --cov-report=xml --cov-report=term
       - name: Upload coverage
@@ -86,7 +86,7 @@ jobs:
         run: |
           uv venv --python 3.12
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
-          uv pip install -e ".[dev,tesseract]"
+          uv pip install -e ".[dev,tesseract,api,ui]"
       - name: Integration tests
         env:
           REQUIRE_OCR: "1"
