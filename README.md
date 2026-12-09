@@ -288,6 +288,12 @@ manuscript tree --family D1-F003 --format json   # or --format dot for Graphviz
 राम कुमार  (भाई: श्याम लाल, विजय)
 ```
 
+The same page in the web app's **Family tree** tab (drawn from the DOT output):
+
+<p align="center">
+  <img src="docs/images/family-tree.png" alt="Family tree of a sample page: गोपाल सिंह is the father of मोहन सिंह, who is the father of हरि सिंह, married to सीता देवी; राम कुमार with his brothers श्याम लाल and विजय" width="520">
+</p>
+
 The NLP writes each person's tie as text, such as "पिता (हरि सिंह का/की)".
 [`family_tree.py`](src/manuscript_digitizer/family_tree.py) reads those ties back into parent,
 spouse and brother links and adds the links the ledger implies but never writes. A grandfather
