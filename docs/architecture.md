@@ -61,6 +61,8 @@ flowchart LR
    locations) with eleven indexes, including the foreign keys SQLite leaves unindexed.
    Writing a page is one transaction that replaces the page's earlier records, which
    makes re-processing safe and lets parallel batch workers write at the same time.
+   The NLP numbers families per page (F001, F002, ...); storage prefixes the document
+   id (`D12-F003`), so a family id names one family in the whole database.
 5. **Search** (`search.py`, `fuzzy.py`): structured filters with pagination, and fuzzy
    name search. Names are normalised before comparison (nukta dropped, chandrabindu and
    half nasals turned into anusvara, श/ष→स, ब→व, ण→न, long vowels shortened, spaces
