@@ -58,7 +58,7 @@ flowchart LR
    - `validation.py` gives each record a confidence and flags doubtful ones for review.
    - `pipeline.py` carries context (current caste, place, family, date) across lines.
 4. **Storage** (`orm.py`, `storage.py`): four tables (documents, persons, rituals,
-   locations) with ten indexes, including the foreign keys SQLite leaves unindexed.
+   locations) with eleven indexes, including the foreign keys SQLite leaves unindexed.
    Writing a page is one transaction that replaces the page's earlier records, which
    makes re-processing safe and lets parallel batch workers write at the same time.
 5. **Search** (`search.py`, `fuzzy.py`): structured filters with pagination, and fuzzy
@@ -71,11 +71,13 @@ flowchart LR
 ```
 cli.py   api/   ui/          ← interfaces: argument parsing, HTTP, widgets; no logic
    │       │      │
-batch.py  search.py  evaluation.py  benchmark.py   ← use cases
+batch.py  search.py  demo.py                       ← use cases
+evaluation.py  benchmark.py  tuning.py  ground_truth.py
    │          │
-preprocessing  ocr/  nlp/  storage.py  fuzzy.py    ← domain and infrastructure
+preprocessing  ocr/  nlp/  orm.py  storage.py  fuzzy.py   ← domain and infrastructure
+synthetic.py  augmentation.py  metrics.py
    │
-config.py  models.py  exceptions.py  logging_config.py
+config.py  models.py  exceptions.py  logging_config.py    ← shared
 ```
 
 - The three interfaces call the same functions, so a fix in the pipeline reaches the
