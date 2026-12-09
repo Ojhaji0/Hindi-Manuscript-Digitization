@@ -5,6 +5,7 @@
 [![codecov](https://codecov.io/gh/Ojhaji0/Hindi-Manuscript-Digitization/graph/badge.svg)](https://codecov.io/gh/Ojhaji0/Hindi-Manuscript-Digitization)
 ![Python](https://img.shields.io/badge/python-3.8%20%7C%203.10%20%7C%203.12%20%7C%203.13-blue)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Checked with mypy](https://img.shields.io/badge/mypy-checked-2a6db2)](https://mypy-lang.org/)
 
 An end-to-end OCR and NLP pipeline for digitizing handwritten Hindi manuscripts (Bahi records — genealogical/ritual ledgers). Processes scanned images through image preprocessing, Google Cloud Vision OCR, entity recognition, relation extraction, and stores structured results in a searchable database (SQLite by default, PostgreSQL through SQLAlchemy).
@@ -13,6 +14,30 @@ The records can be searched from the command line, a REST API (FastAPI) or a web
 with spelling-tolerant name search that matches "रामकुमार" to "राम कुमार" and "शन्कर" to "शंकर".
 One Docker image runs the API, the web app and the CLI, with Tesseract's Hindi model built in;
 `docker compose up` adds PostgreSQL.
+
+---
+
+## Results
+
+Measured with `manuscript evaluate benchmark` on synthetic ledger pages (seed 7; full tables,
+method and limits in [docs/benchmarks](docs/benchmarks/README.md)). Real ledgers cannot be
+published, so the pages are generated and printed; handwritten pages score lower on OCR.
+
+| | Result |
+|---|---|
+| OCR under scan defects (Tesseract `hin`) | Preprocessing keeps the character error rate at **1.3%** under noise, shadow, stains and wear, where raw OCR reaches 30–96% |
+| End-to-end extraction on damaged pages | Record F1 **~80%** with preprocessing vs 15–46% raw (shadowed, stained, noisy, worn pages) |
+| NLP extraction on clean text | **100%** F1 on 500 pages / 3,289 persons (regression baseline) |
+| Database searches, 34,000 persons | **56%** lower latency on average with indexes (up to 93% for document lookups) |
+| Fuzzy name search, 34,000 persons | **7–13 ms** per query |
+| OCR result cache | **99%** less time on repeated pages (174 ms → 1.4 ms) |
+| Parallel batch processing | **52%** less wall time with 4 workers |
+
+The remaining OCR errors are mostly digits ("1" read as "4"), which cost dates and keep
+record F1 near 80% even on clean pages.
+
+See also: [architecture and design decisions](docs/architecture.md) ·
+[changelog](CHANGELOG.md) · [contributing](CONTRIBUTING.md).
 
 ---
 
@@ -46,6 +71,8 @@ Hindi-Manuscript-Digitization/
 │   ├── api/               # FastAPI service: search and extraction endpoints
 │   ├── ui/app.py          # Streamlit web app
 │   ├── demo.py            # Synthetic sample pages for demos
+│   ├── synthetic.py       # Seeded ledger-page generator + renderer with scan defects
+│   ├── benchmark.py       # Reproducible benchmark suite
 │   ├── evaluation.py      # Accuracy (F1) and latency benchmarks
 │   ├── tuning.py          # Grid search over preprocessing parameters
 │   ├── augmentation.py    # Image augmentation for robustness testing
@@ -58,6 +85,7 @@ Hindi-Manuscript-Digitization/
 │   ├── unit/              # Fast tests, no network: OCR engines are faked
 │   └── integration/       # Real Tesseract OCR on rendered Hindi pages
 ├── .github/workflows/     # CI, Docker build + publish, demo deployment
+├── docs/                  # Architecture notes and generated benchmark results
 ├── docker/                # Container entrypoint and health check
 ├── deploy/huggingface/    # Hugging Face Space card for the hosted demo
 ├── Dockerfile             # Multi-stage image: API, web app and CLI
@@ -151,7 +179,7 @@ Image File
     │
     ▼
 [Stage 1] preprocessing.py
-  Grayscale → Denoise → Adaptive Binarize → Deskew → Border Crop
+  Grayscale → Median denoise → Background flattening → Otsu → Speck removal → Deskew → Crop
     │
     ▼
 [Stage 2] ocr/
@@ -304,6 +332,9 @@ for `manuscript process`.
 ### Evaluate accuracy and benchmark
 
 ```bash
+# The whole reproducible suite on synthetic pages → docs/benchmarks/
+manuscript evaluate benchmark            # add --quick for a fast, smaller run
+
 # Field-level precision / recall / F1 against ground truth (uses the stored ocr_text)
 manuscript evaluate accuracy --ground-truth ground_truth/
 
@@ -318,6 +349,9 @@ manuscript evaluate inference --images images/
 ```
 
 Every evaluate command accepts `--output report.json` to save the full results.
+The benchmark needs Tesseract with Hindi data, a Devanagari font and Pillow with libraqm for its
+OCR sections; the Docker `benchmark` target has all three
+(see [docs/benchmarks](docs/benchmarks/README.md)).
 
 ---
 
@@ -408,7 +442,11 @@ TABLE rituals      -- ritual dates linked to each person
 TABLE locations    -- normalized unique place names
 ```
 
-**Indexes** on: `persons.given_name`, `persons.caste`, `persons.place`, `persons.family_id`, `rituals.ritual_date_gregorian` — these produce the query speed improvement measured by `manuscript evaluate queries`.
+**Indexes** on `persons(given_name, surname)`, `persons.caste`, `persons.place`,
+`persons.family_id`, `persons.flagged`, `rituals.ritual_date_gregorian`, `rituals.family_id`,
+`locations.normalized_name` and the foreign keys `persons.document_id`, `rituals.person_id` and
+`rituals.document_id`. Databases created by an older version get missing indexes on first start.
+`manuscript evaluate queries` measures each search with and without them.
 
 ---
 

@@ -1,0 +1,493 @@
+{
+  "config": {
+    "seed": 7,
+    "nlp_pages": 500,
+    "ocr_pages": 25,
+    "db_pages": 5000,
+    "query_runs": 50,
+    "workers": 4,
+    "font_path": null
+  },
+  "nlp": {
+    "record_accuracy": 1.0,
+    "macro_f1": 1.0,
+    "cer": null,
+    "per_field_f1": {
+      "Given Name": 1.0,
+      "Relation": 1.0,
+      "Caste": 1.0,
+      "From Which Place": 1.0,
+      "Date of Ritual (Gregorian)": 1.0,
+      "Gender": 1.0
+    },
+    "truth_records": 3289,
+    "predicted_records": 3289,
+    "pages": 500,
+    "ms_per_page": 0.35
+  },
+  "queries": {
+    "documents": 5000,
+    "persons": 34035,
+    "load_sec": 78.8,
+    "indexes": {
+      "runs": 50,
+      "queries": [
+        {
+          "query": "Name contains",
+          "before_ms": 29.784,
+          "after_ms": 13.0865,
+          "reduction_pct": 56.1
+        },
+        {
+          "query": "Caste + place",
+          "before_ms": 29.5599,
+          "after_ms": 12.061,
+          "reduction_pct": 59.2
+        },
+        {
+          "query": "Family lookup",
+          "before_ms": 112.9011,
+          "after_ms": 106.1145,
+          "reduction_pct": 6.0
+        },
+        {
+          "query": "Rituals in one year",
+          "before_ms": 5.0998,
+          "after_ms": 2.0255,
+          "reduction_pct": 60.3
+        },
+        {
+          "query": "Review queue",
+          "before_ms": 7.0008,
+          "after_ms": 1.0153,
+          "reduction_pct": 85.5
+        },
+        {
+          "query": "Document with persons",
+          "before_ms": 22.3674,
+          "after_ms": 1.6706,
+          "reduction_pct": 92.5
+        },
+        {
+          "query": "Dashboard stats",
+          "before_ms": 10.9427,
+          "after_ms": 7.1882,
+          "reduction_pct": 34.3
+        }
+      ],
+      "avg_reduction_pct": 56.3,
+      "total_reduction_pct": 34.2
+    },
+    "fuzzy": [
+      {
+        "query": "रामकुमार",
+        "matches": 50,
+        "median_ms": 13.06
+      },
+      {
+        "query": "शन्कर लाल",
+        "matches": 50,
+        "median_ms": 6.56
+      },
+      {
+        "query": "बिजय सिंह",
+        "matches": 50,
+        "median_ms": 8.38
+      },
+      {
+        "query": "सिता देवी",
+        "matches": 50,
+        "median_ms": 7.03
+      },
+      {
+        "query": "गोपल",
+        "matches": 50,
+        "median_ms": 6.64
+      }
+    ]
+  },
+  "ocr": {
+    "pages": 25,
+    "degradations": {
+      "clean": {},
+      "skewed": {
+        "rotation": 3
+      },
+      "faded": {
+        "brightness": 60,
+        "contrast": 0.45
+      },
+      "noisy": {
+        "noise_sigma": 40
+      },
+      "blurred": {
+        "blur_k": 3
+      },
+      "shadow": {
+        "shadow": 0.6
+      },
+      "stained": {
+        "stains": 5
+      },
+      "worn": {
+        "rotation": -2,
+        "brightness": 30,
+        "contrast": 0.7,
+        "noise_sigma": 25,
+        "blur_k": 3,
+        "shadow": 0.5
+      }
+    },
+    "results": {
+      "clean": {
+        "raw": {
+          "record_accuracy": 0.5392,
+          "macro_f1": 0.8021,
+          "cer": 0.0138,
+          "per_field_f1": {
+            "Given Name": 0.9592,
+            "Relation": 0.9496,
+            "Caste": 0.9592,
+            "From Which Place": 0.9592,
+            "Date of Ritual (Gregorian)": 0.0,
+            "Gender": 0.9852
+          },
+          "truth_records": 204,
+          "predicted_records": 213
+        },
+        "preprocessed": {
+          "record_accuracy": 0.5441,
+          "macro_f1": 0.792,
+          "cer": 0.0134,
+          "per_field_f1": {
+            "Given Name": 0.9434,
+            "Relation": 0.934,
+            "Caste": 0.9434,
+            "From Which Place": 0.9434,
+            "Date of Ritual (Gregorian)": 0.0,
+            "Gender": 0.9877
+          },
+          "truth_records": 204,
+          "predicted_records": 220
+        }
+      },
+      "skewed": {
+        "raw": {
+          "record_accuracy": 0.5245,
+          "macro_f1": 0.7846,
+          "cer": 0.0173,
+          "per_field_f1": {
+            "Given Name": 0.9365,
+            "Relation": 0.9224,
+            "Caste": 0.9365,
+            "From Which Place": 0.9365,
+            "Date of Ritual (Gregorian)": 0.0,
+            "Gender": 0.9755
+          },
+          "truth_records": 204,
+          "predicted_records": 221
+        },
+        "preprocessed": {
+          "record_accuracy": 0.5147,
+          "macro_f1": 0.79,
+          "cer": 0.0133,
+          "per_field_f1": {
+            "Given Name": 0.9434,
+            "Relation": 0.9434,
+            "Caste": 0.9434,
+            "From Which Place": 0.9198,
+            "Date of Ritual (Gregorian)": 0.0,
+            "Gender": 0.9901
+          },
+          "truth_records": 204,
+          "predicted_records": 220
+        }
+      },
+      "faded": {
+        "raw": {
+          "record_accuracy": 0.5392,
+          "macro_f1": 0.7927,
+          "cer": 0.0141,
+          "per_field_f1": {
+            "Given Name": 0.9471,
+            "Relation": 0.9375,
+            "Caste": 0.9471,
+            "From Which Place": 0.9471,
+            "Date of Ritual (Gregorian)": 0.0,
+            "Gender": 0.9777
+          },
+          "truth_records": 204,
+          "predicted_records": 212
+        },
+        "preprocessed": {
+          "record_accuracy": 0.5588,
+          "macro_f1": 0.7975,
+          "cer": 0.013,
+          "per_field_f1": {
+            "Given Name": 0.9481,
+            "Relation": 0.9481,
+            "Caste": 0.9481,
+            "From Which Place": 0.9481,
+            "Date of Ritual (Gregorian)": 0.0,
+            "Gender": 0.9926
+          },
+          "truth_records": 204,
+          "predicted_records": 220
+        }
+      },
+      "noisy": {
+        "raw": {
+          "record_accuracy": 0.2745,
+          "macro_f1": 0.4559,
+          "cer": 0.9546,
+          "per_field_f1": {
+            "Given Name": 0.4557,
+            "Relation": 0.4456,
+            "Caste": 0.4373,
+            "From Which Place": 0.4453,
+            "Date of Ritual (Gregorian)": 0.3455,
+            "Gender": 0.6061
+          },
+          "truth_records": 204,
+          "predicted_records": 191
+        },
+        "preprocessed": {
+          "record_accuracy": 0.5343,
+          "macro_f1": 0.8041,
+          "cer": 0.0134,
+          "per_field_f1": {
+            "Given Name": 0.964,
+            "Relation": 0.964,
+            "Caste": 0.964,
+            "From Which Place": 0.94,
+            "Date of Ritual (Gregorian)": 0.0,
+            "Gender": 0.9926
+          },
+          "truth_records": 204,
+          "predicted_records": 213
+        }
+      },
+      "blurred": {
+        "raw": {
+          "record_accuracy": 0.5588,
+          "macro_f1": 0.7973,
+          "cer": 0.0135,
+          "per_field_f1": {
+            "Given Name": 0.9496,
+            "Relation": 0.9496,
+            "Caste": 0.9496,
+            "From Which Place": 0.9496,
+            "Date of Ritual (Gregorian)": 0.0,
+            "Gender": 0.9851
+          },
+          "truth_records": 204,
+          "predicted_records": 213
+        },
+        "preprocessed": {
+          "record_accuracy": 0.5392,
+          "macro_f1": 0.791,
+          "cer": 0.0129,
+          "per_field_f1": {
+            "Given Name": 0.939,
+            "Relation": 0.939,
+            "Caste": 0.939,
+            "From Which Place": 0.939,
+            "Date of Ritual (Gregorian)": 0.0,
+            "Gender": 0.9901
+          },
+          "truth_records": 204,
+          "predicted_records": 222
+        }
+      },
+      "shadow": {
+        "raw": {
+          "record_accuracy": 0.2059,
+          "macro_f1": 0.4062,
+          "cer": 0.297,
+          "per_field_f1": {
+            "Given Name": 0.4869,
+            "Relation": 0.4188,
+            "Caste": 0.4915,
+            "From Which Place": 0.4731,
+            "Date of Ritual (Gregorian)": 0.0,
+            "Gender": 0.5671
+          },
+          "truth_records": 204,
+          "predicted_records": 178
+        },
+        "preprocessed": {
+          "record_accuracy": 0.5588,
+          "macro_f1": 0.7975,
+          "cer": 0.0132,
+          "per_field_f1": {
+            "Given Name": 0.9481,
+            "Relation": 0.9481,
+            "Caste": 0.9481,
+            "From Which Place": 0.9481,
+            "Date of Ritual (Gregorian)": 0.0,
+            "Gender": 0.9926
+          },
+          "truth_records": 204,
+          "predicted_records": 220
+        }
+      },
+      "stained": {
+        "raw": {
+          "record_accuracy": 0.0245,
+          "macro_f1": 0.1522,
+          "cer": 0.5741,
+          "per_field_f1": {
+            "Given Name": 0.2765,
+            "Relation": 0.1706,
+            "Caste": 0.0543,
+            "From Which Place": 0.081,
+            "Date of Ritual (Gregorian)": 0.0,
+            "Gender": 0.3309
+          },
+          "truth_records": 204,
+          "predicted_records": 136
+        },
+        "preprocessed": {
+          "record_accuracy": 0.5588,
+          "macro_f1": 0.796,
+          "cer": 0.0132,
+          "per_field_f1": {
+            "Given Name": 0.9459,
+            "Relation": 0.9459,
+            "Caste": 0.9459,
+            "From Which Place": 0.9459,
+            "Date of Ritual (Gregorian)": 0.0,
+            "Gender": 0.9926
+          },
+          "truth_records": 204,
+          "predicted_records": 221
+        }
+      },
+      "worn": {
+        "raw": {
+          "record_accuracy": 0.0,
+          "macro_f1": 0.1709,
+          "cer": 0.5304,
+          "per_field_f1": {
+            "Given Name": 0.2619,
+            "Relation": 0.2238,
+            "Caste": 0.1801,
+            "From Which Place": 0.0,
+            "Date of Ritual (Gregorian)": 0.0,
+            "Gender": 0.3595
+          },
+          "truth_records": 204,
+          "predicted_records": 216
+        },
+        "preprocessed": {
+          "record_accuracy": 0.5588,
+          "macro_f1": 0.803,
+          "cer": 0.0132,
+          "per_field_f1": {
+            "Given Name": 0.9569,
+            "Relation": 0.9569,
+            "Caste": 0.9569,
+            "From Which Place": 0.9569,
+            "Date of Ritual (Gregorian)": 0.0,
+            "Gender": 0.9901
+          },
+          "truth_records": 204,
+          "predicted_records": 214
+        }
+      }
+    }
+  },
+  "cache": {
+    "runs": 2,
+    "images": [
+      {
+        "image": "synthetic_0001.png",
+        "no_cache_ms": 166.23,
+        "with_cache_ms": 1.27,
+        "speedup_pct": 99.2
+      },
+      {
+        "image": "synthetic_0002.png",
+        "no_cache_ms": 136.51,
+        "with_cache_ms": 1.18,
+        "speedup_pct": 99.1
+      },
+      {
+        "image": "synthetic_0003.png",
+        "no_cache_ms": 159.09,
+        "with_cache_ms": 1.26,
+        "speedup_pct": 99.2
+      },
+      {
+        "image": "synthetic_0004.png",
+        "no_cache_ms": 219.15,
+        "with_cache_ms": 1.84,
+        "speedup_pct": 99.2
+      },
+      {
+        "image": "synthetic_0005.png",
+        "no_cache_ms": 181.42,
+        "with_cache_ms": 1.58,
+        "speedup_pct": 99.1
+      },
+      {
+        "image": "synthetic_0006.png",
+        "no_cache_ms": 196.0,
+        "with_cache_ms": 1.74,
+        "speedup_pct": 99.1
+      },
+      {
+        "image": "synthetic_0007.png",
+        "no_cache_ms": 131.1,
+        "with_cache_ms": 0.96,
+        "speedup_pct": 99.3
+      },
+      {
+        "image": "synthetic_0008.png",
+        "no_cache_ms": 191.47,
+        "with_cache_ms": 1.38,
+        "speedup_pct": 99.3
+      },
+      {
+        "image": "synthetic_0009.png",
+        "no_cache_ms": 138.66,
+        "with_cache_ms": 1.27,
+        "speedup_pct": 99.1
+      },
+      {
+        "image": "synthetic_0010.png",
+        "no_cache_ms": 219.73,
+        "with_cache_ms": 1.81,
+        "speedup_pct": 99.2
+      }
+    ],
+    "avg_no_cache_ms": 173.94,
+    "avg_with_cache_ms": 1.43,
+    "speedup_pct": 99.2
+  },
+  "batch": {
+    "runs": [
+      {
+        "workers": 1,
+        "images": 25,
+        "seconds": 4.29,
+        "images_per_sec": 5.83
+      },
+      {
+        "workers": 4,
+        "images": 25,
+        "seconds": 2.08,
+        "images_per_sec": 12.02
+      }
+    ],
+    "time_saved_pct": 51.5
+  },
+  "environment": {
+    "package_version": "1.0.0",
+    "python": "3.12.16",
+    "platform": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.41",
+    "cpu_count": 12,
+    "tesseract": "5.5.0",
+    "date": "2026-12-09"
+  }
+}
