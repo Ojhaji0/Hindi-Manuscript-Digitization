@@ -31,6 +31,25 @@ service_account*.json
 *-credentials.json
 *.key.json
 
+# Real ledger pages and anything read from them (names, castes, places).
+# Never commit these: keep scans and real annotations outside the repo or in data/.
+*.jpg
+*.jpeg
+*.png
+*.tif
+*.tiff
+*.bmp
+*.webp
+*.pdf
+!docs/images/*.png
+/images/
+/scans/
+Transcript_samples/
+ground_truth/*
+!ground_truth/TEMPLATE.json
+*.dot
+exports/
+
 # Output files
 *.xlsx
 *.csv

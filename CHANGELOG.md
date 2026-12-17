@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+- The REST API is closed by default. Every endpoint except `/health`, reads
+  included, needs an `X-API-Key` header matching `MANUSCRIPT_API_KEY`; with no
+  key set it answers 503. `MANUSCRIPT_API_OPEN=true` opens it for synthetic
+  demo data only.
+- The exploration notebooks no longer hold OCR text of real ledger pages: their
+  outputs are cleared and the real names, places and local file paths in their
+  code are replaced with made-up samples.
+- `.gitignore` keeps page scans, real ground-truth files and tree exports out of
+  Git, and a pre-commit hook (nbstripout) strips notebook outputs on commit.
+
 ### Added
 - Family trees. `family_tree.py` rebuilds each page's families from the stored
   relations: parent, spouse and brother links, the links the ledger implies

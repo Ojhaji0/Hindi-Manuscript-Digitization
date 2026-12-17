@@ -62,7 +62,11 @@ class Settings(BaseSettings):
     confidence_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
 
     # Web API
-    api_key: Optional[SecretStr] = None  # required on write endpoints when set
+    # Every endpoint except /health needs this key in an X-API-Key header.
+    api_key: Optional[SecretStr] = None
+    # Without a key the API refuses requests, because the records hold people's
+    # names, castes and family links. Set true only for synthetic demo data.
+    api_open: bool = False
     max_upload_mb: int = Field(default=15, ge=1, le=200)
 
     # Logging

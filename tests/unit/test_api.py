@@ -19,7 +19,9 @@ PAGE_TEXT = "जात राजपूत तोमर वासी आगरा
 
 
 @pytest.fixture
-def client(isolated_settings):
+def client(isolated_settings, monkeypatch):
+    # The API is closed without a key; these tests use synthetic records, so open it.
+    monkeypatch.setattr(isolated_settings, "api_open", True)
     with TestClient(create_app()) as test_client:
         yield test_client
 
@@ -267,5 +269,40 @@ class TestApiKey:
             == 200
         )
 
-    def test_read_endpoints_stay_open(self, locked):
-        assert locked.get("/persons").status_code == 200
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "/stats",
+            "/persons",
+            "/persons/fuzzy?name=राम",
+            "/persons/1",
+            "/families/F001",
+            "/families/F001/tree",
+            "/documents",
+            "/documents/1",
+            "/documents/1/tree",
+        ],
+    )
+    def test_record_endpoints_need_the_key(self, locked, path):
+        assert locked.get(path).status_code == 401
+        assert locked.get(path, headers={"X-API-Key": "nope"}).status_code == 401
+        assert locked.get(path, headers={"X-API-Key": "s3cret"}).status_code in (200, 404)
+
+    def test_health_stays_open(self, locked):
+        assert locked.get("/health").status_code == 200
+
+
+class TestClosedByDefault:
+    @pytest.fixture
+    def closed(self, isolated_settings):
+        assert isolated_settings.api_key is None and not isolated_settings.api_open
+        with TestClient(create_app()) as test_client:
+            yield test_client
+
+    def test_without_a_key_records_are_refused(self, closed):
+        assert closed.get("/persons").status_code == 503
+        assert closed.post("/extract/text", json={"text": PAGE_TEXT}).status_code == 503
+        assert "MANUSCRIPT_API_KEY" in closed.get("/stats").json()["detail"]
+
+    def test_health_works_without_a_key(self, closed):
+        assert closed.get("/health").status_code == 200

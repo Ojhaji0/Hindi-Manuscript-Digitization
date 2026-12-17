@@ -2,7 +2,9 @@
 FastAPI service: search the extracted records and run the pipeline over HTTP.
 
 Start it with ``manuscript serve`` and open http://127.0.0.1:8000/docs.
-Write endpoints need an ``X-API-Key`` header when ``MANUSCRIPT_API_KEY`` is set.
+Every endpoint except ``/health`` needs an ``X-API-Key`` header matching
+``MANUSCRIPT_API_KEY``. Without a key the API refuses requests, unless
+``MANUSCRIPT_API_OPEN=true`` is set for synthetic demo data.
 """
 
 from __future__ import annotations
@@ -59,12 +61,29 @@ _ERROR_STATUS = {
 
 
 def require_api_key(key: Optional[str] = Depends(_api_key_header)) -> None:
-    """Allow the request when no key is configured, or when the right key is sent."""
-    expected = get_settings().api_key
+    """
+    Allow the request only when the right key is sent.
+
+    The records hold real people's names, castes and family links, so the API is
+    closed by default: with no key configured it answers 503, unless
+    ``MANUSCRIPT_API_OPEN=true`` opens it for synthetic demo data.
+    """
+    settings = get_settings()
+    expected = settings.api_key
     if expected is None:
-        return
+        if settings.api_open:
+            return
+        raise HTTPException(
+            status_code=503,
+            detail="API is locked: set MANUSCRIPT_API_KEY on the server "
+            "(or MANUSCRIPT_API_OPEN=true for demo data only)",
+        )
     if not key or not hmac.compare_digest(key, expected.get_secret_value()):
         raise HTTPException(status_code=401, detail="Missing or invalid X-API-Key header")
+
+
+# Attached to every endpoint that returns or creates records.
+_protected = [Depends(require_api_key)]
 
 
 @lru_cache(maxsize=1)
@@ -141,14 +160,14 @@ def create_app() -> FastAPI:
             database=database,
         )
 
-    @app.get("/stats", response_model=Stats, tags=["meta"])
+    @app.get("/stats", response_model=Stats, tags=["meta"], dependencies=_protected)
     def stats() -> Any:
         """Record counts and average extraction confidence."""
         return search.get_stats()
 
     # --------------------------------------------------------------- persons
 
-    @app.get("/persons", response_model=Page[Person], tags=["persons"])
+    @app.get("/persons", response_model=Page[Person], tags=["persons"], dependencies=_protected)
     def list_persons(
         name: Optional[str] = Query(None, description="Part of the given name or surname."),
         caste: Optional[str] = None,
@@ -177,7 +196,12 @@ def create_app() -> FastAPI:
         rows, total = search.find_persons(filters, limit=limit, offset=offset)
         return Page[Person](total=total, limit=limit, offset=offset, items=_persons(rows))
 
-    @app.get("/persons/fuzzy", response_model=List[ScoredPerson], tags=["persons"])
+    @app.get(
+        "/persons/fuzzy",
+        response_model=List[ScoredPerson],
+        tags=["persons"],
+        dependencies=_protected,
+    )
     def fuzzy_persons(
         name: str = Query(..., min_length=1, examples=["रामकुमार", "Hari Singh"]),
         threshold: float = Query(75.0, ge=0, le=100),
@@ -197,6 +221,7 @@ def create_app() -> FastAPI:
         response_model=Person,
         responses={404: {"model": ErrorResponse}},
         tags=["persons"],
+        dependencies=_protected,
     )
     def get_person(person_id: int) -> Any:
         row = search.get_person(person_id)
@@ -209,6 +234,7 @@ def create_app() -> FastAPI:
         response_model=List[Person],
         responses={404: {"model": ErrorResponse}},
         tags=["persons"],
+        dependencies=_protected,
     )
     def get_family(family_id: str) -> Any:
         """Everyone recorded under one family id."""
@@ -222,6 +248,7 @@ def create_app() -> FastAPI:
         response_model=FamilyTree,
         responses={404: {"model": ErrorResponse}},
         tags=["persons"],
+        dependencies=_protected,
     )
     def get_family_tree(family_id: str) -> Any:
         """One family as a tree: who is whose parent, spouse or brother."""
@@ -232,7 +259,12 @@ def create_app() -> FastAPI:
 
     # ------------------------------------------------------------- documents
 
-    @app.get("/documents", response_model=Page[DocumentSummary], tags=["documents"])
+    @app.get(
+        "/documents",
+        response_model=Page[DocumentSummary],
+        tags=["documents"],
+        dependencies=_protected,
+    )
     def list_documents(limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0)) -> Any:
         rows, total = search.list_documents(limit=limit, offset=offset)
         return {"total": total, "limit": limit, "offset": offset, "items": rows}
@@ -242,6 +274,7 @@ def create_app() -> FastAPI:
         response_model=DocumentDetail,
         responses={404: {"model": ErrorResponse}},
         tags=["documents"],
+        dependencies=_protected,
     )
     def get_document(document_id: int) -> Any:
         doc = search.get_document(document_id)
@@ -254,6 +287,7 @@ def create_app() -> FastAPI:
         response_model=FamilyTree,
         responses={404: {"model": ErrorResponse}},
         tags=["documents"],
+        dependencies=_protected,
     )
     def get_document_tree(
         document_id: int,
@@ -270,7 +304,7 @@ def create_app() -> FastAPI:
     @app.post(
         "/extract/text",
         response_model=ExtractionResult,
-        dependencies=[Depends(require_api_key)],
+        dependencies=_protected,
         tags=["extraction"],
     )
     def extract_text(body: ExtractTextRequest) -> ExtractionResult:
@@ -293,7 +327,7 @@ def create_app() -> FastAPI:
     @app.post(
         "/extract/image",
         response_model=ExtractionResult,
-        dependencies=[Depends(require_api_key)],
+        dependencies=_protected,
         responses={
             413: {"model": ErrorResponse},
             415: {"model": ErrorResponse},
