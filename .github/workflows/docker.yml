@@ -40,12 +40,15 @@ jobs:
           docker run --rm --entrypoint tesseract "$IMAGE" --list-langs | grep -x hin
       - name: Start the API and the web app
         run: |
-          docker run -d --name api -p 8000:8000 -e MANUSCRIPT_DEMO_DATA=true "$IMAGE"
+          docker run -d --name api -p 8000:8000 -e MANUSCRIPT_DEMO_DATA=true \
+            -e MANUSCRIPT_API_KEY=ci-smoke-test "$IMAGE"
           docker run -d --name ui -p 8501:8501 -e MANUSCRIPT_SERVICE=ui "$IMAGE"
       - name: Smoke test
         run: |
-          get() { curl -fsS --retry 30 --retry-all-errors --retry-delay 2 "$1"; }
+          get() { curl -fsS --retry 30 --retry-all-errors --retry-delay 2 -H "X-API-Key: ci-smoke-test" "$1"; }
           get http://localhost:8000/health | tee /dev/stderr | grep -q '"database":"ok"'
+          # Records need the key: without it the API must refuse.
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8000/stats)" = 401
           get http://localhost:8000/stats | tee /dev/stderr | grep -q '"documents":3'
           # Misspelled name (शन्कर) must find the demo record शंकर.
           get "http://localhost:8000/persons/fuzzy?name=%E0%A4%B6%E0%A4%A8%E0%A5%8D%E0%A4%95%E0%A4%B0" \

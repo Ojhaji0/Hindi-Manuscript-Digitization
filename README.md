@@ -121,6 +121,8 @@ docker compose up --build
 This starts PostgreSQL, the REST API and the Streamlit app, and loads three synthetic
 sample pages so search has something to find. OCR uses Tesseract with the Hindi model, so no
 cloud account is needed. Set `MANUSCRIPT_DEMO_DATA=false` to start with an empty database.
+The API answers only with an `X-API-Key` header: set `MANUSCRIPT_API_KEY` in `.env` first
+(see [REST API](#rest-api)).
 
 The image also works on its own, with a SQLite file in the `/app/data` volume:
 
@@ -321,6 +323,7 @@ ranks its own ledger name first. The web app also shows every search result in R
 ### REST API
 
 ```bash
+export MANUSCRIPT_API_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
 manuscript serve                  # http://127.0.0.1:8000/docs for interactive docs
 manuscript serve --host 0.0.0.0 --port 8080
 ```
@@ -338,13 +341,14 @@ manuscript serve --host 0.0.0.0 --port 8080
 | POST | `/extract/image?store=true` | Upload a page: OCR + NLP, optionally saved |
 
 ```bash
-curl "http://127.0.0.1:8000/persons/fuzzy?name=रामकुमार"
-curl -X POST http://127.0.0.1:8000/extract/text      -H "Content-Type: application/json"      -d '{"text": "जात राजपूत तोमर वासी आगरा
+curl -H "X-API-Key: $MANUSCRIPT_API_KEY" "http://127.0.0.1:8000/persons/fuzzy?name=रामकुमार"
+curl -X POST http://127.0.0.1:8000/extract/text      -H "X-API-Key: $MANUSCRIPT_API_KEY"      -H "Content-Type: application/json"      -d '{"text": "जात राजपूत तोमर वासी आगरा
 प्रा0 राम कुमार बेटा श्याम लाल"}'
 ```
 
-Set `MANUSCRIPT_API_KEY` to require an `X-API-Key` header on the two POST endpoints; reads stay
-open. Uploads are limited to `MANUSCRIPT_MAX_UPLOAD_MB` (15 MB by default) and to image types.
+Every endpoint except `/health` needs an `X-API-Key` header matching `MANUSCRIPT_API_KEY`,
+because the records hold people's names, castes and family links. With no key set the API
+answers 503; `MANUSCRIPT_API_OPEN=true` opens it, and is meant only for synthetic demo data. Uploads are limited to `MANUSCRIPT_MAX_UPLOAD_MB` (15 MB by default) and to image types.
 OCR set-up problems return 503 and OCR engine failures 502, with the reason in `detail`.
 
 ### Web app
