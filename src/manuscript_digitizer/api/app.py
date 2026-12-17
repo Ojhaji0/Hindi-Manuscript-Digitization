@@ -167,9 +167,7 @@ def create_app() -> FastAPI:
 
     # --------------------------------------------------------------- persons
 
-    @app.get(
-        "/persons", response_model=Page[Person], tags=["persons"], dependencies=_protected
-    )
+    @app.get("/persons", response_model=Page[Person], tags=["persons"], dependencies=_protected)
     def list_persons(
         name: Optional[str] = Query(None, description="Part of the given name or surname."),
         caste: Optional[str] = None,
